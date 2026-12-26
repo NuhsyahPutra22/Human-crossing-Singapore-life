@@ -7,6 +7,7 @@ import { ROOMS } from './rooms'
 import { HALF } from './town'
 import { CAMP, CAMP_HALF } from './camp'
 import { FLOOR_H, insideAt } from './house'
+import { OUTFITS } from '../config/family'
 import { BRANCHES } from '../config/service'
 import type { Box2 } from './kit'
 import { findPath } from './path'
@@ -57,30 +58,32 @@ export function Player({ colliders, scene }: { colliders: Box2[]; scene: string 
       if (best?.id !== st.near?.id || best?.label !== st.near?.label) useGame.setState({ near: best })
     }
   })
-  const branch = useGame(s => s.life!.ns.branch), look2 = useMemo(() => scene === 'camp' || scene === 'bunk' ? { ...me.look, top: me.look.style === 'tudung' ? '#3b4434' : BRANCHES[branch].color, bottom: '#3b4434' } : me.look, [me.look, scene, branch])
+  const branch = useGame(s => s.life!.ns.branch), suit = useGame(s => scene === 'wedding' ? OUTFITS.find(o => o.id === s.life!.wedding?.outfit)?.color ?? '#fbfaf5' : ''), look2 = useMemo(() => suit ? { ...me.look, top: suit, bottom: suit } : scene === 'camp' || scene === 'bunk' ? { ...me.look, top: me.look.style === 'tudung' ? '#3b4434' : BRANCHES[branch].color, bottom: '#3b4434' } : me.look, [me.look, scene, branch, suit])
   return <group ref={g}><Body look={look2} ageM={me.ageM} motion={motion} riding={riding} /></group>
 }
 
-function Npc({ p, grid, x, z, follow }: { p: Person; grid: Uint8Array | null; x: number; z: number; follow: boolean }) {
-  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), pos = useRef({ x: follow ? live.x + 1 : x, z: follow ? live.z + 1 : z, ry: 0 }), path = useRef<[number, number][]>([]), goal = useRef(''), near = useGame(s => s.near?.id === 'npc:' + p.id)
+function Npc({ p, grid, x, z, follow, wed, lag }: { p: Person; grid: Uint8Array | null; x: number; z: number; follow: boolean; wed: boolean; lag: number }) {
+  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), pos = useRef({ x: follow ? live.x + 1 : x, z: follow ? live.z + 1 : z, ry: wed ? Math.PI : 0 }), path = useRef<[number, number][]>([]), goal = useRef(''), near = useGame(s => s.near?.id === 'npc:' + p.id)
   useEffect(() => () => { live.npcs.delete(p.id) }, [p.id])
+  const suit = useGame(s => wed && s.life!.love.partner === p.id ? OUTFITS.find(o => o.id === s.life!.wedding?.outfit)?.color ?? '#fbfaf5' : ''), look = useMemo(() => suit ? { ...p.look, top: suit, bottom: suit } : p.look, [p.look, suit])
   const tex = useMemo(() => textTexture(p.given, '#ffffff', '#14294f'), [p.given])
   useFrame(({ camera }, raw) => {
     const dt = Math.min(raw, 0.05), q = pos.current; if (!g.current) return
     g.current.visible = Math.hypot(camera.position.x - q.x, camera.position.z - q.z) > 1.5 // never let someone block the view
     let v = 0
     const step = (tx: number, tz: number, sp: number) => { const dx = tx - q.x, dz = tz - q.z, d = Math.hypot(dx, dz); if (d > 0.05) { const s = Math.min(d, sp * dt); q.x += dx / d * s; q.z += dz / d * s; q.ry = TURN(q.ry, Math.atan2(dx, dz), Math.min(1, dt * 9)); v = sp } return d }
-    if (follow) { const d = Math.hypot(live.x - q.x, live.z - q.z); if (d > 12) { q.x = live.x + 1; q.z = live.z + 1 } else if (d > 1.7) step(live.x, live.z, Math.min(6, 1.6 * d)) }
+    if (follow) { const d = Math.hypot(live.x - q.x, live.z - q.z); if (d > 12) { q.x = live.x + 1; q.z = live.z + 1 } else if (d > 1.7 + lag) step(live.x, live.z, Math.min(6, 1.6 * d)) }
     else { const key = x + ',' + z; if (key !== goal.current) { if (goal.current && grid) path.current = findPath(grid, [q.x, q.z], [x, z]); else if (goal.current) path.current = [[x, z]]; goal.current = key } if (path.current.length) { const [a, b] = path.current[0]; if (step(a, b, 2.1) < 0.35) path.current.shift() } }
-    const d = Math.hypot(live.x - q.x, live.z - q.z); if (v === 0 && d < 3.4) q.ry = TURN(q.ry, Math.atan2(live.x - q.x, live.z - q.z), Math.min(1, dt * 5))
+    const d = Math.hypot(live.x - q.x, live.z - q.z); if (v === 0 && d < (wed ? 1.6 : 3.4)) q.ry = TURN(q.ry, Math.atan2(live.x - q.x, live.z - q.z), Math.min(1, dt * 5))
     motion.current.speed = v; g.current.position.set(q.x, 0, q.z); g.current.rotation.y = q.ry; live.npcs.set(p.id, { x: q.x, z: q.z, ry: q.ry, speed: v })
   })
-  return <group ref={g}><Body look={p.look} ageM={p.ageM} motion={motion} wave={near} />{near && <Billboard position={[0, heightAt(p.ageM / 12) + 0.42, 0]}><mesh><planeGeometry args={[0.36 * tex.aspect, 0.36]} /><meshBasicMaterial map={tex.tex} transparent /></mesh></Billboard>}</group>
+  return <group ref={g}><Body look={look} ageM={p.ageM} motion={motion} wave={near} />{near && <Billboard position={[0, heightAt(p.ageM / 12) + 0.42, 0]}><mesh><planeGeometry args={[0.36 * tex.aspect, 0.36]} /><meshBasicMaterial map={tex.tex} transparent /></mesh></Billboard>}</group>
 }
 export function Npcs({ grid, scene }: { grid: Uint8Array | null; scene: string }) {
   const l = useGame(s => s.life!), y = years(l.me.ageM)
   const minder = scene === 'town' && y < 7 ? l.people.find(p => p.alive && ['mother', 'father', 'grandmother', 'grandfather'].includes(p.rel)) : undefined
-  return <>{l.people.filter(p => p.alive).map(p => { const f = p === minder, w = whereIs(p, l); return f || w?.scene === scene ? <Npc key={p.id + scene + (f ? 'f' : '')} p={p} grid={grid} x={w?.x ?? 0} z={w?.z ?? 0} follow={f} /> : null })}</>
+  const base = ['own', 'lot'].includes(scene) ? l.level * FLOOR_H : 0, kids = scene === 'town' && l.along && y >= 18 ? l.people.filter(p => p.alive && p.hh && p.kid && p.ageM >= 12 && p.ageM < 132).slice(0, 3) : []
+  return <group position-y={base}>{l.people.filter(p => p.alive).map(p => { const f = p === minder || kids.includes(p), w = whereIs(p, l); return f || w?.scene === scene ? <Npc key={p.id + scene + (f ? 'f' : '')} p={p} grid={grid} x={w?.x ?? 0} z={w?.z ?? 0} follow={f} wed={scene === 'wedding'} lag={Math.max(0, kids.indexOf(p)) * 0.8} /> : null })}</group>
 }
 
 /** Bouncing arrow over the thing you can use, and a light beam over where you are heading. */

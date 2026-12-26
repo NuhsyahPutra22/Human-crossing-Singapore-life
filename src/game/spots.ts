@@ -7,8 +7,9 @@ import { CAMP } from '../world/camp'
 import { itemPos, doorOf, isLanded, arrival } from '../world/house'
 import { sizeOf } from './plan'
 import { myHome } from './property'
+import { fussy, jabDue } from './household'
 import { campDay, inBasic, mustServeFirst, todaysTraining } from './service'
-import { climb, enterHome, goHome, homeThing, leaveHome, deliver, go, mut, rest, startHomework, startLesson, startMini, sickBay, startShift, startTraining, toast, useGame } from './store'
+import { babyJab, checkup, climb, enterHome, goHome, homeThing, leaveHome, deliver, go, mut, rest, startHomework, startLesson, startMini, sickBay, startShift, startTraining, toast, useGame } from './store'
 import { sfx } from './audio'
 export interface Spot { id: string; scene: string; x: number; z: number; r?: number; label: (l: Life) => string | null; run: (l: Life) => void }
 const open = (m: any) => useGame.setState({ modal: m }), age = (l: Life) => S.years(l.me.ageM)
@@ -63,11 +64,12 @@ export const SPOTS: Spot[] = [
   { id: 'camp:cook', scene: 'camp', x: CAMP.cook[0], z: CAMP.cook[1], r: 2.2, label: () => 'Eat at the cookhouse', run: () => { mut(l => { l.needs.hunger = 100; l.needs.fun = Math.min(100, l.needs.fun + 4); l.minute = Math.min(1430, l.minute + 30); l.people.forEach(p => { if (p.unit) p.bond = Math.min(100, p.bond + 1) }) }); sfx('good'); toast('Rice, curry chicken or tofu, and an orange. Free of charge') } },
   { id: 'camp:medical', scene: 'camp', x: CAMP.medical[0], z: CAMP.medical[1], r: 2.2, label: l => l.ns.hurt ? 'Get your injury treated' : 'Medical centre', run: l => l.ns.hurt || l.needs.health < 80 ? sickBay() : toast('You are in good shape. Off you go') },
   { id: 'camp:bunk', scene: 'camp', x: CAMP.bunk[0], z: CAMP.bunk[1], r: 2.2, label: () => 'Enter the bunk', run: () => go('bunk') },
+  inn('wedding', 'exit', 0, 6.3, () => 'Step outside', () => goHome()), inn('wedding', 'altar', -0.2, -3.3, l => l.wedding ? 'Say your vows' : 'Take a photo together', l => l.wedding ? startMini({ kind: 'vows', title: 'Your vows', hint: 'Choose three promises', ctx: 'vows' }) : (sfx('party'), toast('Everyone say “sambal!”')), 1.8),
   inn('bunk', 'exit', 0, 4.5, () => 'Go outside', () => go('camp', CAMP.bunk)), inn('bunk', 'bed', -1.4, 2.3, () => 'Lights out', () => open({ t: 'sleep' }), 1.2), inn('bunk', 'shower', 5.6, 2.4, () => 'Shower', () => rest('shower'), 1.4),
   at('shop', () => 'Enter the minimart', () => go('shop')), at('club', () => 'Enter the community club', () => go('club')), at('clinic', () => 'Enter the polyclinic', () => go('clinic')), at('hub', () => 'Enter the work hub', () => go('hub')), at('school', () => 'Enter the school', () => go('classroom')), at('campus', () => 'Enter the campus', () => go('campus')), at('preschool', () => 'Enter the preschool', () => go('preschool')),
   // shop, clinic, club, hub
   inn('shop', 'exit', 0, 4.9, () => 'Leave', () => go('town', PLACES.shop)), inn('shop', 'till', 3.6, 1, l => workHere(l, 'shop:till') ? 'Start your shift' : 'Shop', l => workHere(l, 'shop:till') && shiftDue(l) ? shiftRun(l) : open({ t: 'shop' }), 1.6), inn('shop', 'shelf', -2.9, 2.2, () => 'Browse the shelves', () => open({ t: 'shop' }), 1.6),
-  inn('clinic', 'exit', 0, 4.1, () => 'Leave', () => go('town', PLACES.clinic)), inn('clinic', 'desk', 0, -0.9, l => workHere(l, 'clinic:desk') ? 'Start your shift' : l.ns.phase === 'letter' && !l.ns.fit ? 'Service medical check' : 'See the doctor', l => workHere(l, 'clinic:desk') && shiftDue(l) ? shiftRun(l) : l.ns.phase === 'letter' && !l.ns.fit ? startMini({ kind: 'timing', title: 'Service medical', hint: 'Step test: keep a steady rhythm', ctx: 'medical', rounds: 5, cta: 'Step' }) : open({ t: 'clinic' }), 1.5),
+  inn('clinic', 'exit', 0, 4.1, () => 'Leave', () => go('town', PLACES.clinic)), inn('clinic', 'desk', 0, -0.9, l => workHere(l, 'clinic:desk') ? 'Start your shift' : l.pregnancy?.due ? 'Pregnancy check-up' : jabDue(l) ? `Vaccination for ${jabDue(l)!.given}` : l.ns.phase === 'letter' && !l.ns.fit ? 'Service medical check' : 'See the doctor', l => workHere(l, 'clinic:desk') && shiftDue(l) ? shiftRun(l) : l.pregnancy?.due ? checkup() : jabDue(l) ? babyJab() : l.ns.phase === 'letter' && !l.ns.fit ? startMini({ kind: 'timing', title: 'Service medical', hint: 'Step test: keep a steady rhythm', ctx: 'medical', rounds: 5, cta: 'Step' }) : open({ t: 'clinic' }), 1.5),
   inn('club', 'exit', 0, 4.5, () => 'Leave', () => go('town', PLACES.club)), inn('club', 'desk', -4, -2.3, () => 'Volunteer desk', () => startMini({ kind: 'memory', title: 'Packing food parcels', hint: 'Pair up the matching items', ctx: 'volunteer', rounds: 6 }), 1.5), inn('club', 'stage', 2.6, -2.3, l => workHere(l, 'club:stage') ? 'Start your shoot' : 'Perform on stage', l => workHere(l, 'club:stage') && shiftDue(l) ? shiftRun(l) : startMini({ kind: 'timing', title: 'On stage', hint: 'Hit each beat', ctx: 'perform', rounds: 6, cta: 'Clap' }), 1.7), inn('club', 'board', -5.8, 0.6, () => 'Job board', () => open({ t: 'phone', app: 'jobs' }), 1.3),
   inn('hub', 'exit', 0, 4.5, () => 'Leave', () => go('town', PLACES.hub)), inn('hub', 'it', -0.2, -0.6, l => workHere(l, 'hub:it') ? 'Start your shift' : 'Office desks', l => workHere(l, 'hub:it') ? shiftRun(l) : toast(jobAt(l, 'hub:it') ? 'Shift done for today' : 'Eight kinds of work happen here. See Job Kaki'), 1.6), inn('hub', 'parcels', -4.2, 1.9, l => workHere(l, 'hub:parcels') ? 'Load your parcels' : 'Parcel counter', l => workHere(l, 'hub:parcels') ? shiftRun(l) : toast(jobAt(l, 'hub:parcels') ? 'No more parcels for you today' : 'Riders wanted. See Job Kaki'), 1.5),
   // schools
@@ -98,6 +100,10 @@ export function suggest(l: Life): { text: string; nav?: string } | null {
     if (campExit(l)) return { text: 'Training done. The ferry home is at the jetty', nav: 'gate' }
     return { text: N.hygiene < 50 ? 'Shower and rest in your bunk' : inBasic(l) ? 'Chat with your bunkmates, then lights out' : 'Free evening. Lights out when you are ready', nav: 'bunk' }
   }
+  if (l.scene === 'wedding') return { text: l.wedding ? 'Walk up the aisle to say your vows' : 'Enjoy the party, then head out' }
+  if (fussy(l)) return { text: `${fussy(l)!.given} is crying. Go home and see what is wrong`, nav: homeNav(l) }
+  if (l.pregnancy?.due) return { text: 'A pregnancy check-up is due at the polyclinic', nav: 'clinic' }
+  if (jabDue(l) && l.minute < 18 * 60) return { text: `${jabDue(l)!.given} is due for a vaccination`, nav: 'clinic' }
   if (l.ns.phase === 'letter' && !l.ns.fit) return { text: 'Go for your service medical at the polyclinic', nav: 'clinic' }
   if (l.minute > 21.5 * 60 || N.energy < 15) return { text: 'You are tired. Head home to bed', nav: homeNav(l) }
   if (N.hunger < 32) return y < 8 ? { text: 'You are hungry. Head to the kitchen at home', nav: homeNav(l) } : { text: 'You are hungry. Try the hawker centre', nav: 'stall2' }

@@ -1,4 +1,5 @@
 import type { Background, Culture, HairStyle, Life, Look, Person, Rel, Sex } from './types'
+import { INTERESTS } from '../config/family'
 import { pick, range, uid, type Rand } from './rng'
 
 const NAMES: Record<Exclude<Culture, 'mixed'>, { female: string[]; male: string[]; sur: string[] }> = {
@@ -26,7 +27,8 @@ export function randomLook(r: Rand, culture: Culture, sex: Sex, skin?: string): 
 }
 export const TRAITS = ['cheerful', 'curious', 'careful', 'stubborn', 'generous', 'quiet', 'funny', 'ambitious', 'dreamy', 'practical']
 export function makePerson(r: Rand, culture: Culture, rel: Rel, ageM: number, sex: Sex, extra: Partial<Person> = {}): Person {
-  return { id: uid(r), given: randomGiven(r, culture, sex), sex, ageM: Math.round(ageM), look: randomLook(r, culture, sex), rel, traits: [pick(r, TRAITS), pick(r, TRAITS)].filter((t, i, a) => a.indexOf(t) === i), bond: 60, alive: true, ...extra }
+  const x = r(), first = pick(r, INTERESTS)
+  return { likes: x < 0.1 ? 'all' : x < 0.15 ? (sex === 'male' ? 'men' : 'women') : sex === 'male' ? 'women' : 'men', interests: [first, pick(r, INTERESTS.filter(i => i !== first))], id: uid(r), given: randomGiven(r, culture, sex), sex, ageM: Math.round(ageM), look: randomLook(r, culture, sex), rel, traits: [pick(r, TRAITS), pick(r, TRAITS)].filter((t, i, a) => a.indexOf(t) === i), bond: 60, alive: true, ...extra }
 }
 export const BACKGROUNDS: Record<Background, { name: string; note: string; wage: [number, number]; savings: number; expenses: number; pocket: number; siblings: number[] }> = {
   lower: { name: 'Lower-income', note: 'Tight budget, generous bursaries', wage: [1500, 1300], savings: 2500, expenses: 2100, pocket: 25, siblings: [1, 2, 2] },
@@ -51,7 +53,7 @@ export function buildFamily(r: Rand, culture: Culture, bg: Background, me: Perso
 }
 export function neighbours(r: Rand): Person[] {
   const roster: [Culture, Sex, number, string][] = [['chinese', 'male', 58, 'hawker'], ['malay', 'female', 49, 'hawker'], ['indian', 'male', 41, 'hawker'], ['chinese', 'female', 36, 'shopkeeper'], ['eurasian', 'female', 33, 'teacher'], ['indian', 'female', 45, 'doctor'], ['malay', 'male', 63, 'gardener'], ['chinese', 'male', 27, 'IT engineer']]
-  return roster.map(([c, s, a, job]) => makePerson(r, c, 'neighbour', a * 12, s, { job, bond: 20 }))
+  return roster.map(([c, s, a, job]) => makePerson(r, c, 'neighbour', a * 12, s, { job, bond: 20, taken: a > 34 && r() < 0.7 }))
 }
 export const classmates = (r: Rand, ageM: number, n = 4): Person[] => Array.from({ length: n }, (_, i) => makePerson(r, 'mixed', 'friend', ageM + range(r, -4, 5), i % 2 ? 'male' : 'female', { bond: 15 }))
 
@@ -60,17 +62,21 @@ export function relationTo(me: Person, p: Person, all: Person[]): Rel {
   if (p.line !== 'family') return p.rel
   const by = (id?: string) => (id ? (id === me.id ? me : all.find(x => x.id === id)) : undefined)
   const f = p.sex === 'female', up = by(me.parent), anchor = p.spouse ? by(p.spouse) : p
+  const mate = (x: Person) => x.spouse ?? all.find(q => q.spouse === x.id && q.alive !== undefined)?.id, mine = mate(me), kin = (id?: string) => !!id && (id === me.id || id === mine)
+  if (p.spouse === me.id || me.spouse === p.id) return f ? 'wife' : 'husband'
   if (up && anchor?.id === up.id) return f ? 'mother' : 'father'
   if (up?.parent && anchor?.id === up.parent) return f ? 'grandmother' : 'grandfather'
-  if (p.parent === me.id) return f ? 'daughter' : 'son'
+  if (kin(p.parent)) return f ? 'daughter' : 'son'
   if (p.parent && p.parent === me.parent) return f ? 'sister' : 'brother'
   const pp = by(p.parent)
+  if (kin(pp?.parent)) return f ? 'granddaughter' : 'grandson'
   if (pp?.parent && pp.parent === me.parent) return f ? 'niece' : 'nephew'
   if (up?.parent && p.parent === up.parent) return f ? 'aunt' : 'uncle'
   if (up?.parent && pp?.parent === up.parent) return 'cousin'
+  const sp = by(mine); if (sp?.parent && (p.id === sp.parent || p.parent === sp.parent || p.spouse === sp.parent)) return 'in-law'
   return 'relative'
 }
 export function heirsOf(l: Life): Person[] {
-  const order: Rel[] = ['son', 'daughter', 'niece', 'nephew', 'brother', 'sister', 'cousin']
+  const order: Rel[] = ['son', 'daughter', 'grandson', 'granddaughter', 'wife', 'husband', 'niece', 'nephew', 'brother', 'sister', 'cousin']
   return l.people.filter(p => p.alive && order.includes(p.rel) && p.ageM < l.me.ageM + 60 && p.ageM < 70 * 12).sort((a, b) => order.indexOf(a.rel) - order.indexOf(b.rel) || a.ageM - b.ageM)
 }

@@ -7,7 +7,7 @@ import { Kit, type Box2, type Built } from './kit'
 import { lamp, tree } from './town'
 import { FLOOR_H, buildHouse, houseColliders } from './house'
 import { BuiltMesh, HomeFurniture, Rain, footprint } from './Scenery'
-import { Player } from './Actors'
+import { Npcs, Player } from './Actors'
 import { homeSpace } from './space'
 const useHome = () => useGame(s => s.life!.homes.find(h => h.id === s.life!.at))
 export function useBuilt(make: () => Built, deps: unknown[]) { const b = useMemo(make, deps); useEffect(() => () => { b.solid?.dispose(); b.glow?.dispose() }, [b]); return b }
@@ -15,7 +15,7 @@ function useWalls(h: Property | undefined, extra: Box2[] = []) { const l = useGa
 export function FlatHome() { const h = useHome(); return h ? <Flat h={h} /> : null }
 function Flat({ h }: { h: Property }) {
   const b = useBuilt(() => buildHouse(h.plan, 0), [h.plan]), cs = useWalls(h)
-  return <><mesh rotation-x={-Math.PI / 2} position-y={-0.12} receiveShadow><planeGeometry args={[h.plan.w + 1.4, h.plan.d + 1.4]} /><meshLambertMaterial color="#c9d3e0" /></mesh><BuiltMesh b={b} /><HomeFurniture /><Player colliders={cs} scene="own" /></>
+  return <><mesh rotation-x={-Math.PI / 2} position-y={-0.12} receiveShadow><planeGeometry args={[h.plan.w + 1.4, h.plan.d + 1.4]} /><meshLambertMaterial color="#c9d3e0" /></mesh><BuiltMesh b={b} /><HomeFurniture /><Npcs grid={null} scene="own" /><Player colliders={cs} scene="own" /></>
 }
 export function Lot() { const h = useHome(); return h ? <Plot h={h} /> : null }
 const NEXT = { terrace: ['terrace', 'terrace'], semi: ['semi', 'terrace'], bungalow: ['semi', 'bungalow'], luxury: ['bungalow', 'bungalow'] } as Record<string, [string, string]>
@@ -35,5 +35,5 @@ function Plot({ h }: { h: Property }) {
     return k.build()
   }, [h.plan.w, h.plan.d, h.plan.entry, h.name, works])
   const block = useMemo<Box2[]>(() => inHouse ? [] : [{ x: 0, z: 0, w: w * 0.6, d: d * 0.5, y0: 0.2, y1: h.plan.levels.length * FLOOR_H, ghost: true }], [inHouse, w, d, h.plan.levels.length]), extra = useMemo(() => [...land.colliders, ...block], [land, block]), cs = useWalls(h, extra)
-  return <><BuiltMesh b={land} /><BuiltMesh b={house} /><group position={[-w / 2 - lw.w / 2 - 1, 0, (d - lw.d) / 2]}><BuiltMesh b={nextDoor(L, 0)} /></group><group position={[w / 2 + rw.w / 2 + 1, 0, (d - rw.d) / 2]}><BuiltMesh b={nextDoor(Rr, 1)} /></group><HomeFurniture />{rain && !inHouse && <Rain />}<Player colliders={cs} scene="lot" /></>
+  return <><BuiltMesh b={land} /><BuiltMesh b={house} /><group position={[-w / 2 - lw.w / 2 - 1, 0, (d - lw.d) / 2]}><BuiltMesh b={nextDoor(L, 0)} /></group><group position={[w / 2 + rw.w / 2 + 1, 0, (d - rw.d) / 2]}><BuiltMesh b={nextDoor(Rr, 1)} /></group><HomeFurniture /><Npcs grid={null} scene="lot" />{rain && !inHouse && <Rain />}<Player colliders={cs} scene="lot" /></>
 }

@@ -2,6 +2,8 @@
 import { FINANCE } from '../config/finance'
 import { SERVICE } from '../config/service'
 import { mustServeFirst, newService, serviceMonth } from './service'
+import { newLove, loveMonth, partner } from './love'
+import { careDecay, familyEvent, familyMonth, freshSelf, householdCosts, householdDay, partnerPay } from './household'
 import { equity, homeJoy, propertyMonth } from './property'
 import { HOUSING } from '../config/housing'
 import { POLICY, type CourseId } from '../config/policy'
@@ -23,7 +25,7 @@ export const eventNow = (l: Life) => { const span = Math.max(1, l.agePace); retu
 export const canGoOut = (l: Life) => l.me.ageM >= 12
 export const say = (l: Life, text: string) => { l.log.push({ ageM: l.me.ageM, text }); if (l.log.length > 160) l.log.splice(0, 20) }
 export const book = (l: Life, text: string, amt: number) => { l.cash += amt; l.ledger.unshift({ m: l.month, text, amt: Math.round(amt * 100) / 100 }); l.ledger.length = Math.min(l.ledger.length, 80) }
-const BLOCKING: Milestone['kind'][] = ['psle', 'secexam', 'pathway', 'graduate', 'final', 'enlist', 'vocation', 'ord', 'ballot', 'keys']
+const BLOCKING: Milestone['kind'][] = ['psle', 'secexam', 'pathway', 'graduate', 'final', 'enlist', 'vocation', 'ord', 'ballot', 'keys', 'wedding', 'birth', 'adopt', 'enrol']
 export const blocked = (l: Life) => l.queue.some(q => BLOCKING.includes(q.kind))
 
 export interface NewLife { mode: Mode; background: Background; culture: Culture; diet: Diet; sex: Sex; given: string; surname: string; look?: Look; status?: Status }
@@ -39,7 +41,7 @@ export function newLife(o: NewLife, r: Rand, seed = 1): Life {
     job: null, retired: false, cash: o.mode === 'sandbox' ? 1e6 : 0, savings: 0, studyLoan: 0, cpf: { oa: 0, sa: 0, ma: 0, ra: 0 },
     house: { savings: B.savings, income: 0, expenses: B.expenses }, ytdIncome: 0, lifetimeEarnings: 0, lastIncome: 0, lastExpenses: 0,
     ledger: [], bag: { toy: 1 }, placed: [], year0: 2026, month: Math.floor(r() * 12), day: Math.floor(r() * 5), minute: 9 * 60, agePace: 3, ageAfterBirthday: 0,
-    queue: [], log: [], seen: [], community: 0, happinessSum: 0, happinessN: 0, generation: 1, ancestors: [], heirloom: null, delivery: null, weather: 'clear', joinedEvent: false, homes: [], homeId: 'family', at: '', level: 0, bto: null, btoTries: 0, status: o.status ?? 'citizen', ns: newService(), drill: null, cover: { health: false, life: false }, card: null, loan: null, budget: 0, scene: 'ward', pos: [0, 2.4],
+    queue: [], log: [], seen: [], community: 0, happinessSum: 0, happinessN: 0, generation: 1, ancestors: [], heirloom: null, delivery: null, weather: 'clear', joinedEvent: false, love: newLove(), wedding: null, pregnancy: null, trying: false, adoption: null, familyLeave: 0, helper: false, meals: 'mix', chores: {}, along: true, support: 0, selves: {}, dated: [], homes: [], homeId: 'family', at: '', level: 0, bto: null, btoTries: 0, status: o.status ?? 'citizen', ns: newService(), drill: null, cover: { health: false, life: false }, card: null, loan: null, budget: 0, scene: 'ward', pos: [0, 2.4],
   }
   l.house.income = householdIncome(l)
   l.queue.push({ kind: 'notice', title: `Welcome, ${fullName(l)}`, text: `Born ${MONTHS[l.month % 12]} ${calYear(l)}, ${(2.6 + r() * 1.2).toFixed(1)} kg. ${people.some(p => p.rel === 'father') ? 'Mum and Dad are' : 'Mum is'} waiting to hold you. Crawl over and say hello, then head home.` })
@@ -95,6 +97,7 @@ function settleMonth(l: Life, payFactor: number) {
     if (l.cpf.ra > 1) l.queue.push({ kind: 'notice', title: 'Retirement Account created', text: `At ${POLICY.cpf.retirementAccountAge}, your Special Account and part of your Ordinary Account became a Retirement Account of $${Math.round(l.cpf.ra).toLocaleString()}. Payouts start at ${POLICY.cpf.payoutAge}.` })
   }
   if (age >= POLICY.cpf.payoutAge && l.cpf.ra > 1) { const left = Math.max(1, POLICY.cpf.payoutMonths - (l.me.ageM - POLICY.cpf.payoutAge * 12)), pay = Math.min(l.cpf.ra, Math.max(300, l.cpf.ra / left)); l.cpf.ra -= pay; book(l, 'Retirement payout', pay); income += pay }
+  const pp = partnerPay(l), hc = householdCosts(l); if (pp) book(l, 'Household pay from family', pp); if (hc) book(l, 'Home, meals and childcare', -hc)
   const costs = monthlyCosts(l); if (costs) book(l, 'Home, phone and transport', -costs)
   if (l.studyLoan > 0) { l.studyLoan *= 1 + POLICY.studyLoan.interest / 12; if (l.job && !l.job.partTime) { const pay = Math.min(l.studyLoan, POLICY.studyLoan.monthlyRepayment); l.studyLoan -= pay; book(l, 'Study loan repayment', -pay) } }
   if (age >= 18 && l.mode !== 'sandbox') {
@@ -194,12 +197,13 @@ export function advanceMonth(l: Life, r: Rand, o: { ageing: boolean; payFactor: 
     if (y > 75 && l.mode !== 'cozy') l.skills.fitness = clamp(l.skills.fitness - 1)
   }
   serviceMonth(l, r, o.auto)
+  loveMonth(l, r, o.auto); familyMonth(l, r, o.auto)
   // relatives and neighbours live their own lives
   for (const p of [...l.people]) {
     if (!p.alive) continue
     const a = years(p.ageM)
     if (p.line === 'family' && ['brother', 'sister', 'son', 'daughter', 'niece', 'nephew', 'cousin'].includes(p.rel)) {
-      if (p.ageM === 23 * 12) { p.job = pick(r, ['engineer', 'nurse', 'designer', 'chef', 'technician', 'teacher']); p.wage = 3200 }
+      if (p.ageM === 23 * 12 && !p.job) { p.job = pick(r, ['engineer', 'nurse', 'designer', 'chef', 'technician', 'teacher']); p.wage = 3200 }
       if (a >= 27 && a < 38 && l.people.filter(k => k.parent === p.id).length < 2 && r() < 0.012) {
         const s: Sex = r() < 0.5 ? 'female' : 'male', kid = makePerson(r, l.culture, 'niece', 0, s, { line: 'family', parent: p.id, bond: 45 }); kid.rel = relationTo(me, kid, l.people); l.people.push(kid)
         l.queue.push({ kind: 'notice', title: `A new baby: ${kid.given}`, text: `${p.given} has had a baby. You have a new ${kid.rel}.` }); say(l, `${kid.given} was born, your ${kid.rel}`)
@@ -207,7 +211,7 @@ export function advanceMonth(l: Life, r: Rand, o: { ageing: boolean; payFactor: 
     }
     if (r() < mortality(a, 74, 104)) {
       p.alive = false
-      if (p.line === 'family') { l.queue.push({ kind: 'loss', title: `Goodbye, ${p.given}`, text: `Your ${p.rel} passed away peacefully at ${a}. Neighbours fill the void deck to share stories and sit with you.` }); say(l, `Said goodbye to ${p.given}, your ${p.rel}`); l.needs.fun = clamp(l.needs.fun - 25); settleHousehold(l) }
+      if (p.line === 'family') { l.queue.push({ kind: 'loss', title: `Goodbye, ${p.given}`, text: `Your ${p.rel} passed away peacefully at ${a}. Neighbours fill the void deck to share stories and sit with you.` }); if (l.love.partner === p.id) { l.love = { ...newLove(), looking: l.love.looking }; l.trying = false } say(l, `Said goodbye to ${p.given}, your ${p.rel}`); l.needs.fun = clamp(l.needs.fun - 25); settleHousehold(l) }
       else { l.people = l.people.filter(x => x !== p); if (p.rel === 'neighbour') l.people.push(makePerson(r, 'mixed', 'neighbour', range(r, 26, 45) * 12, r() < 0.5 ? 'female' : 'male', { job: p.job, bond: 15 })) }
     }
   }
@@ -234,6 +238,7 @@ export function endDay(l: Life, r: Rand) {
   if (l.job && l.job.perf <= 3 && l.mode !== 'cozy') { l.queue.push({ kind: 'job', title: 'You were let go', text: 'Too many missed shifts. The Jobs app has other openings, and people here believe in fresh starts.' }); say(l, 'Lost a job'); l.job = null }
   if (l.ns.phase === 'serving' && weekday && !l.ns.trained && !l.ns.off) l.ns.score = clamp(l.ns.score - 8)
   if (l.ns.ict) l.ns.ict = false
+  l.dated = []; householdDay(l)
   const n = Math.max(1, l.agePace)
   for (let i = 0; i < n; i++) { advanceMonth(l, r, { ageing: l.agePace > 0, payFactor: missed ? 0.5 : 1, auto: false }); if (blocked(l)) break }
   l.day++; l.minute = 7 * 60; s.attendedToday = false; s.homework = false; if (l.job) { l.job.workedToday = false; l.job.off = false } l.ns.trained = false; l.ns.off = false; l.drill = null
@@ -241,7 +246,7 @@ export function endDay(l: Life, r: Rand) {
   const N = l.needs; N.energy = 100; N.hunger = clamp(N.hunger - 18, 20); N.hygiene = clamp(N.hygiene - 12); N.stress = clamp(N.stress - 18); N.health = clamp(N.health + (N.hunger > 30 ? 3 : -2) + l.skills.fitness * 0.02, 25)
   N.fun = clamp(N.fun + homeJoy(l)); if (l.homes.some(h => h.id === l.homeId && h.condition < 35)) N.stress = clamp(N.stress + 6)
   if (l.me.ageM < 84) { N.hunger = 85; N.hygiene = 85 }
-  if (!blocked(l) && l.scene !== 'ward') { hospital(l, r); maybeEvent(l, r) }
+  if (!blocked(l) && l.scene !== 'ward') { hospital(l, r); if (!familyEvent(l, r)) maybeEvent(l, r) }
 }
 function hospital(l: Life, r: Rand) {
   const y = years(l.me.ageM), H = FINANCE.hospital; if (y < 18 || l.mode === 'sandbox' || r() > H.chance * (1 + (100 - l.needs.health) / 40) * (y > 60 ? 1.8 : 1) * (l.mode === 'cozy' ? 0.5 : 1)) return
@@ -266,6 +271,7 @@ export function decayNeeds(l: Life, minutes: number) {
   const k = (l.mode === 'cozy' ? 0.55 : l.mode === 'sandbox' ? 0.25 : 1) * minutes, N = l.needs, old = l.me.ageM > 75 * 12 ? 1.2 : 1
   N.hunger = clamp(N.hunger - 0.095 * k); N.energy = clamp(N.energy - 0.075 * k * old); N.hygiene = clamp(N.hygiene - 0.05 * k); N.fun = clamp(N.fun - 0.05 * k)
   if (N.hunger < 12 || N.energy < 6) N.health = clamp(N.health - 0.02 * k, 20)
+  careDecay(l, minutes); if (l.pregnancy?.who === l.me.id) N.energy = clamp(N.energy - 0.02 * k)
   if (N.hygiene < 15) N.fun = clamp(N.fun - 0.03 * k)
 }
 export function applyFx(l: Life, fx: Record<string, number | undefined>) {
@@ -297,9 +303,11 @@ export function succeed(l: Life, heirId: string, r: Rand): Life {
   if (HOUSING.loanClearedOnDeath) for (const h of n.homes) { h.loan = 0; h.monthly = 0 }
   n.homes = n.homes.filter(h => !h.rented); n.bto = null; n.btoTries = 0; if (!n.homes.some(h => h.id === n.homeId)) n.homeId = 'family'; n.level = 0; n.at = ''
   n.cover = { health: false, life: false }; n.card = null; n.loan = null; n.drill = null
+  const self = freshSelf(n, n.me, r); n.love = self.love; for (const p of n.people) p.hh = p.alive && !!p.hh && (!!heir.hh || p.ageM < 252); n.wedding = null; n.pregnancy = null; n.trying = false; n.adoption = null; n.familyLeave = 0; n.helper = false; n.chores = {}; n.dated = []; n.support = 0; delete n.selves[heir.id]; delete n.selves[l.me.id]
   n.job = null; n.retired = false; n.studyLoan = 0; n.savings = Math.round(estate); n.cash = Math.round(Math.min(500, estate)); n.savings -= n.cash
-  n.cpf = { oa: 0, sa: 0, ma: 0, ra: 0 }; if (hy >= 25) { n.cpf.oa = (hy - 24) * 2600; n.cpf.sa = (hy - 24) * 900; n.cpf.ma = (hy - 24) * 1000 }
+  n.cpf = { oa: 0, sa: 0, ma: 0, ra: 0 }; if (hy >= 25) { n.job = self.job; n.cpf.oa = (hy - 24) * 2600; n.cpf.sa = (hy - 24) * 900; n.cpf.ma = (hy - 24) * 1000 }
   Object.assign(n, { ytdIncome: 0, lifetimeEarnings: 0, community: 0, happinessSum: 0, happinessN: 0, ledger: [], seen: [], log: [], queue: [], delivery: null, scene: 'home', pos: [0, 1.5], heirloom: l.heirloom ?? 'Jade-green enamel mug' })
+  if (heir.kid) { n.school = { ...n.school, ...self.school } }
   n.needs = { hunger: 80, energy: 90, hygiene: 90, fun: 70, stress: 15, health: 92 }; n.skills = { knowledge: Math.min(60, hy * 2), fitness: 25, social: 25, creativity: 20, cooking: 10 }
   n.ledger.push({ m: n.month, text: `Inherited from ${l.me.given}`, amt: Math.round(estate) })
   say(n, `Inherited ${l.me.given}’s home, savings and the family ${n.heirloom?.toLowerCase()}`)

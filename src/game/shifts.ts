@@ -31,6 +31,7 @@ export function buildShift(kind: string): M {
     case 'homes': return quiz('Client meetings', 'Match the client to a home', Q.homes(R))
     case 'figures': return quiz('Morning figures', 'Read the numbers', Q.figures(R))
     case 'bugs': case 'logs': case 'ledger': case 'records': return { kind: 'spot', title: { bugs: 'Code review', logs: 'Security watch', ledger: 'Month-end close', records: 'Records office' }[kind], hint: 'Tap the line that is wrong', spots: Q.spots(R, kind) }
+    case 'nappy': return { kind: 'order', title: 'Fresh nappy', hint: 'Everything you need, nothing you do not', rounds: 1, orders: [{ name: 'One very wriggly baby', parts: ['Wipes', 'Cream', 'Clean nappy', 'Funny face'] }, { name: '', parts: ['Umbrella', 'Chilli', 'Stapler', 'Kopi', 'Towel'] }] }
     default: return quiz('Support queue', 'Pick the best first fix', Q.tickets(R))
   }
 }

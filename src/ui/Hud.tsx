@@ -7,6 +7,8 @@ import { decoValid, decorating } from '../world/Scenery'
 import { homeSpace } from '../world/space'
 import { Icon, money } from './bits'
 import { DrillPanel } from './Duty'
+import { fussy } from '../game/household'
+import { babySound } from '../game/voice'
 export const NEEDS = [['hunger', 'food', 'Food', '#ff8a3d'], ['energy', 'energy', 'Energy', '#e0a800'], ['hygiene', 'hygiene', 'Clean', '#2f9fe0'], ['fun', 'fun', 'Fun', '#e0558f'], ['stress', 'calm', 'Calm', '#7a62e0'], ['health', 'health', 'Health', '#e2493a']] as const
 export function act() { const s = useGame.getState(), l = s.life; if (!l || busy() || !s.near) return; if (s.near.id.startsWith('npc:')) return useGame.setState({ modal: { t: 'talk', id: s.near.id.slice(4) } }); activeSpots(l).find(x => x.id === s.near!.id)?.run(l) }
 export function useControls() {
@@ -35,6 +37,7 @@ const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)
 export function Hud({ stick }: { stick: ReturnType<typeof usePointer>['stick'] }) {
   const s = useGame(), l = s.life!, tip = suggest(l), h = Math.floor(l.minute / 60), mm = String(Math.floor(l.minute % 60 / 5) * 5).padStart(2, '0'), [arrange, setArrange] = useState(false)
   const open = (m: any) => useGame.setState({ modal: m }), y = years(l.me.ageM)
+  const cry = fussy(l), atHome = ['home', 'own', 'lot'].includes(l.scene); useEffect(() => { if (!cry || !atHome) return; babySound('cry'); const t = setInterval(() => { if (!busy()) babySound('cry') }, 14000); return () => clearInterval(t) }, [cry?.id, atHome])
   useEffect(() => { decorating.on = arrange }, [arrange]); useEffect(() => { setArrange(false) }, [l.scene])
   return <div className="absolute inset-0 z-10 pointer-events-none [&_button]:pointer-events-auto p-2.5 pt-[calc(10px+env(safe-area-inset-top))] pb-[calc(12px+env(safe-area-inset-bottom))]">
     <div className="flex justify-between items-start gap-2">

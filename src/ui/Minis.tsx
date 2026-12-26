@@ -4,6 +4,7 @@ import { FOODS } from '../config/content'
 import { pick, shuffle } from '../game/rng'
 import { sfx } from '../game/audio'
 import { Icon } from './bits'
+import { Vows } from './Family'
 import { Command, Route, Sequence, Spot } from './Minis2'
 const R = Math.random
 function Quiz({ m }: { m: Mini }) {
@@ -45,5 +46,5 @@ function Change({ m }: { m: Mini }) {
 }
 export function MiniGame() {
   const m = useGame(s => s.mini)!
-  return <div className="absolute inset-0 z-40 bg-blue/90 grid place-items-center p-3"><section role="dialog" aria-label={m.title} className="pop scroll w-full max-w-[430px] max-h-full bg-white rounded-[26px] p-5 flex flex-col gap-3"><div className="flex items-start"><div className="flex-1"><h2 className="text-[26px] font-extrabold">{m.title}</h2><p className="text-mute">{m.hint}</p></div>{!m.exam && <button aria-label="Leave" className="w-11 h-11 grid place-items-center -mr-2 -mt-1" onClick={() => useGame.setState({ mini: null })}><Icon n="x" /></button>}</div>{m.kind === 'quiz' ? <Quiz m={m} /> : m.kind === 'timing' ? <Timing m={m} /> : m.kind === 'memory' ? <Memory m={m} /> : m.kind === 'order' ? <Order m={m} /> : m.kind === 'sequence' ? <Sequence m={m} /> : m.kind === 'command' ? <Command m={m} /> : m.kind === 'spot' ? <Spot m={m} /> : m.kind === 'route' ? <Route m={m} /> : <Change m={m} />}</section></div>
+  return <div className="absolute inset-0 z-40 bg-blue/90 grid place-items-center p-3"><section role="dialog" aria-label={m.title} className="pop scroll w-full max-w-[430px] max-h-full bg-white rounded-[26px] p-5 flex flex-col gap-3"><div className="flex items-start"><div className="flex-1"><h2 className="text-[26px] font-extrabold">{m.title}</h2><p className="text-mute">{m.hint}</p></div>{!m.exam && <button aria-label="Leave" className="w-11 h-11 grid place-items-center -mr-2 -mt-1" onClick={() => useGame.setState({ mini: null })}><Icon n="x" /></button>}</div>{m.kind === 'quiz' ? <Quiz m={m} /> : m.kind === 'timing' ? <Timing m={m} /> : m.kind === 'memory' ? <Memory m={m} /> : m.kind === 'order' ? <Order m={m} /> : m.kind === 'sequence' ? <Sequence m={m} /> : m.kind === 'command' ? <Command m={m} /> : m.kind === 'spot' ? <Spot m={m} /> : m.kind === 'route' ? <Route m={m} /> : m.kind === 'vows' ? <Vows /> : <Change m={m} />}</section></div>
 }

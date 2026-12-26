@@ -1,5 +1,7 @@
 /** National Service rules: who serves, how a term unfolds, and what follows. Pure functions over Life. */
 import { BRANCHES, FIT_TEXT, PROGRAMME, SERVICE, VOCATIONS, type Fit } from '../config/service'
+import { INTERESTS } from '../config/family'
+import { newLove } from './love'
 import type { Life, Service } from './types'
 import { makePerson } from './family'
 import { blocked, book, isWeekend, say, years } from './sim'
@@ -8,7 +10,8 @@ export const newService = (): Service => ({ phase: 'none', fit: null, branch: 'a
 /** Brings a life saved by an older version up to date. */
 export function upgrade(l: Life): Life {
   const n = structuredClone(l)
-  n.status ??= 'citizen'; n.cover ??= { health: false, life: false }; n.card ??= null; n.loan ??= null; n.budget ??= 0; n.drill ??= null; n.homes ??= []; n.homeId ??= 'family'; n.at ??= ''; n.level ??= 0; n.bto ??= null; n.btoTries ??= 0
+  n.status ??= 'citizen'; n.cover ??= { health: false, life: false }; n.card ??= null; n.loan ??= null; n.budget ??= 0; n.drill ??= null; n.homes ??= []; n.homeId ??= 'family'; n.at ??= ''; n.level ??= 0; n.bto ??= null; n.btoTries ??= 0; n.love ??= newLove(); n.wedding ??= null; n.pregnancy ??= null; n.trying ??= false; n.adoption ??= null; n.familyLeave ??= 0; n.helper ??= false; n.meals ??= 'mix'; n.chores ??= {}; n.along ??= true; n.support ??= 0; n.selves ??= {}; n.dated ??= []
+  for (const p of [n.me, ...n.people]) if (!p.interests) { const h = p.id.charCodeAt(0) + p.id.length * 7; p.interests = [INTERESTS[h % 8], INTERESTS[(h + 3) % 8]]; p.likes = p.sex === 'male' ? 'women' : 'men' }
   if (!n.ns) { n.ns = newService(); if (years(n.me.ageM) >= 21) n.ns.phase = isLiable(n) ? 'done' : 'none'; if (n.ns.phase === 'done') n.ns.cycles = SERVICE.recall.cycles }
   if (['own', 'lot'].includes(n.scene) && !n.homes.some(h => h.id === n.at)) { n.scene = 'home'; n.pos = [1.5, 1.5]; n.level = 0 }
   n.queue = n.queue.filter(q => q.title !== 'National Service'); return n

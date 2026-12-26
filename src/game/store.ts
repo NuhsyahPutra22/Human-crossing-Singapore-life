@@ -12,6 +12,10 @@ import { FIT_TEXT, SERVICE, type BranchId } from '../config/service'
 import { assess, campDay, enlist, post, todaysTraining, trainingDone, upgrade, volunteer } from './service'
 import { CAMP } from '../world/camp'
 import { babySound, hush } from './voice'
+import * as V from './love'
+import * as F from './household'
+import { DATES, MENDS, TALKS } from '../config/family'
+import { shuffle } from './rng'
 import * as P from './property'
 import type { Plan } from './plan'
 import { homeType } from '../config/housing'
@@ -24,7 +28,7 @@ import { saveLife } from './save'
 import { sfx } from './audio'
 
 export type Modal = null | { t: 'stall'; id: string } | { t: 'talk'; id: string } | { t: 'phone'; app?: string } | { t: 'shop' | 'cook' | 'sleep' | 'bus' | 'cca' | 'clinic' | 'club' | 'bag' | 'plaza' }
-export interface Mini { kind: 'quiz' | 'timing' | 'memory' | 'order' | 'change' | 'sequence' | 'command' | 'spot' | 'route'; title: string; hint: string; ctx: string; questions?: Question[]; orders?: { name: string; parts: string[] }[]; spots?: SpotRound[]; rounds?: number; cta?: string; exam?: boolean }
+export interface Mini { kind: 'quiz' | 'timing' | 'memory' | 'order' | 'change' | 'sequence' | 'command' | 'spot' | 'route' | 'vows'; title: string; hint: string; ctx: string; questions?: Question[]; orders?: { name: string; parts: string[] }[]; spots?: SpotRound[]; rounds?: number; cta?: string; exam?: boolean }
 export interface Deco { item: string; x: number; z: number; rot: number; from?: string }
 interface State {
   screen: 'title' | 'create' | 'play'; slot: number; life: Life | null; near: { id: string; label: string } | null; modal: Modal; mini: Mini | null; speed: 0 | 1 | 4
@@ -97,7 +101,7 @@ export function startShift() {
 }
 export function deliver() { let fin = false; mut(l => { if (!l.delivery) return; l.delivery.done++; pass(l, 25); if (l.delivery.done >= l.delivery.targets.length) { fin = true; l.delivery = null; S.finishShift(l, 0.9); l.skills.fitness = clamp(l.skills.fitness + 1.5); pass(l, 120) } }); sfx('coin'); toast(fin ? 'All parcels delivered. Shift done' : 'Signed for. On to the next one') }
 export function finishMini(score: number) {
-  const m = get().mini!; set({ mini: null }); sfx(score >= 0.5 ? 'good' : 'bad'); const pct = Math.round(score * 100), [ctx, arg] = m.ctx.split(':')
+  const m = get().mini!; set({ mini: null }); sfx(score >= 0.5 ? 'good' : 'bad'); const pct = Math.round(score * 100), [ctx, arg, arg2] = m.ctx.split(':'); let extra = ''
   mut(l => {
     const sk = l.skills
     switch (ctx) {
@@ -106,6 +110,11 @@ export function finishMini(score: number) {
       case 'psle': case 'secexam': l.queue = l.queue.filter(q => q.kind !== ctx); S.sitPaper(l, ctx, score); break
       case 'interview': if (score >= 0.6) { S.hire(l, arg); l.queue.push({ kind: 'job', title: 'You got the job', text: `${JOBS.find(j => j.id === arg)!.name} at $${S.salary(l).toLocaleString()} a month before CPF${l.job!.partTime ? ', part-time on weekends while you study' : ', Monday to Friday'}. Head to the ${JOBS.find(j => j.id === arg)!.at.toLowerCase()} to start a shift.` }) } pass(l, 45); break
       case 'shift': S.finishShift(l, score); if (l.job?.id === 'hawker') sk.cooking = clamp(sk.cooking + 1.5); pass(l, l.job?.partTime ? 240 : 420, 'rest'); break
+      case 'date': { const p = l.people.find(x => x.id === arg)!, d = V.dateScore(l, p, arg2, score); extra = score >= 0.6 ? (d.liked ? `${p.given} loved it. Good choice of place` : `A lovely evening with ${p.given}`) : `A bit awkward, but ${p.given} smiled at the end`; pass(l, 120, 'rest'); break }
+      case 'mend': l.love.tension = clamp(l.love.tension - score * 45); l.love.trust = clamp(l.love.trust + (score - 0.3) * 18); l.love.comm = clamp(l.love.comm + score * 10); extra = score >= 0.6 ? 'You both breathe out. That helped' : 'It is a start. Some things take more than one talk'; pass(l, 45, 'rest'); break
+      case 'vows': V.marry(l, score); l.queue.push({ kind: 'job', title: 'Just married!', text: `${V.partner(l)!.given} is laughing and crying at once. The room is on its feet. From today you share a home, a budget and the last curry puff.` }); break
+      case 'baby': F.careFor(l, arg, arg2 as 'food', score); pass(l, 15, 'rest'); extra = { food: 'Burp! All full', clean: 'Fresh and powdery', rest: 'Fast asleep' }[arg2] ?? ''; break
+      case 'kidhw': case 'kidplay': { const k = l.people.find(x => x.id === arg)!; k.bond = clamp(k.bond + 4 + score * 4); if (k.kid) { if (ctx === 'kidhw') k.kid.grade = clamp(k.kid.grade + score * 3); else k.kid.joy = clamp(k.kid.joy + 6) } bump(l, 'fun', 6); pass(l, 45, 'rest'); extra = ctx === 'kidhw' ? `${k.given} says you explain it better than the teacher` : `${k.given} wants to play again immediately`; break }
       case 'training': trainingDone(l, score, arg, R); break
       case 'medical': { const f = assess(l, score); l.queue.push({ kind: 'notice', title: `Medical result: ${f}`, text: `You are ${FIT_TEXT[f]}. ${f === 'E' ? 'The board will confirm your exemption.' : 'Your enlistment notice will come when you turn 18, or after your current course.'} Regular workouts before you enlist will make training easier.` }); pass(l, 60); break }
       case 'fittest': { const k = score * 0.75 + l.skills.fitness / 100 * 0.45, t = k > 0.85 ? 3 : k > 0.65 ? 2 : k > 0.42 ? 1 : 0, a = SERVICE.fitnessAward[t]; l.ns.fitTestAge = S.years(l.me.ageM); sk.fitness = clamp(sk.fitness + 2); if (a) S.book(l, 'Fitness test award', a); l.queue.push({ kind: 'notice', title: ['Not a pass yet', 'Fitness test: pass', 'Fitness test: silver', 'Fitness test: gold'][t], text: t ? `You earn $${a}. See you next year.` : 'No worries. Train at the fitness corner and try again next year.' }); pass(l, 45); break }
@@ -120,7 +129,9 @@ export function finishMini(score: number) {
     }
   })
   const msg: Record<string, string> = { training: `Training done, ${pct}%`, lesson: `Lesson done, ${pct}%`, homework: `Homework done, ${pct}%`, shift: `Shift done, ${pct}%`, swing: 'Higher! Higher!', steps: score >= 0.34 ? 'Your first steps! Everyone is cheering' : 'Wobble, sit, giggle. Try again soon', fitness: 'Good workout', fishing: score > 0.6 ? 'A fine tilapia! You let it go' : 'It got away', garden: score >= 0.5 ? 'You pick a bunch of kai lan to take home' : 'The seedlings are looking better', cca: 'Good session with the team', perform: 'The crowd claps along', volunteer: 'Food packs are ready for 40 homes', interview: score >= 0.6 ? '' : 'Not this time. You can try again' }
-  if (msg[ctx]) toast(msg[ctx]); live.clock = get().life!.minute; void save()
+  if (ctx === 'interview' && score >= 0.6) mut(l => { if (S.years(l.me.ageM) >= 18 && l.people.filter(p => p.rel === 'friend').length < 16) for (let i = 0; i < 2; i++) V.newFriend(l, R, 'colleague') })
+  if (ctx === 'vows') { void save(); live.clock = get().life!.minute; return }
+  if (extra || msg[ctx]) toast(extra || msg[ctx]); live.clock = get().life!.minute; void save()
 }
 
 // ---------- people ----------
@@ -138,7 +149,7 @@ export function chat(p: Person, how: 'chat' | 'joke' | 'gift' | 'help' | 'hug', 
 // ---------- town ----------
 export function busTo(id: string) { let ok = false; mut(l => { const y = S.years(l.me.ageM), f = y < 7 ? 0 : S.isStudent(l) ? POLICY.busFare.student : y >= 60 ? POLICY.busFare.senior : POLICY.busFare.adult; ok = f === 0 || l.cash >= f; if (!ok) return; if (f) S.book(l, 'Bus fare', -f); pass(l, 15, 'rest') }); if (!ok) return toast('Not enough for the fare'); set({ modal: null }); go('town', PLACES[id]) }
 export function treat() { let ok = false; mut(l => { const cost = S.years(l.me.ageM) >= 60 ? 9 : 18; if (S.years(l.me.ageM) < 18) { l.house.savings = Math.max(0, l.house.savings - cost); ok = true } else if (l.cpf.ma >= cost) { l.cpf.ma -= cost; ok = true } else ok = spend(l, 'Clinic visit', cost); if (ok) { if (l.job && !l.job.workedToday && l.needs.health < 65) { l.job.off = true; l.ledger.unshift({ m: l.month, text: 'Medical leave given for today', amt: 0 }) } bump(l, 'health', 28); bump(l, 'stress', -5); pass(l, 45, 'rest') } }); sfx(ok ? 'good' : 'bad'); toast(ok ? 'Check-up done. You feel better' : 'Not enough for the visit'); set({ modal: null }) }
-export function joinPlaza() { mut(l => { const e = S.eventNow(l); if (!e) return; l.joinedEvent = true; l.community += 3; bump(l, 'fun', 25); bump(l, 'stress', -12); bump(l, 'hunger', 20); l.people.forEach(p => { p.bond = clamp(p.bond + 3) }); S.say(l, `Joined ${e.name} at the plaza`); pass(l, 90, 'rest') }); sfx('party'); set({ modal: null }); toast('A lovely time with the neighbours') }
+export function joinPlaza() { mut(l => { const e = S.eventNow(l); if (!e) return; l.joinedEvent = true; l.community += 3; bump(l, 'fun', 25); bump(l, 'stress', -12); bump(l, 'hunger', 20); l.people.forEach(p => { p.bond = clamp(p.bond + 3) }); S.say(l, `Joined ${e.name} at the plaza`); if (S.years(l.me.ageM) >= 18 && l.people.filter(p => p.rel === 'friend').length < 16 && R() < 0.6) { const f = V.newFriend(l, R, 'neighbour', 30); l.queue.push({ kind: 'notice', title: `You met ${f.given}`, text: `You shared a table with ${f.given}, who likes ${f.interests!.join(' and ')}. Look for them around the estate.` }) } pass(l, 90, 'rest') }); sfx('party'); set({ modal: null }); toast('A lovely time with the neighbours') }
 export function moveSavings(amt: number) { mut(l => { const a = amt > 0 ? Math.min(l.cash, amt) : -Math.min(l.savings, -amt); if (Math.abs(a) < 0.01) return; l.savings += a; S.book(l, a > 0 ? 'To savings' : 'From savings', -a) }); sfx('coin') }
 export function quit(retire = false) { mut(l => { l.job = null; l.delivery = null; l.retired = retire; S.say(l, retire ? 'Retired from full-time work' : 'Resigned to try something new') }); toast(retire ? 'Happy retirement' : 'You resigned') }
 export function joinCourse(id: CourseId) { let ok = false; mut(l => { ok = S.enrol(l, id); if (ok) l.queue = l.queue.filter(q => q.kind !== 'pathway') }); if (ok) { sfx('party'); toast(`Enrolled: ${POLICY.education.courses[id].name}. Classes are at Lakeside Campus`); set({ nav: 'campus' }) } }
@@ -206,3 +217,35 @@ export function sellHome(id: string) { leaveIfInside(id); mut(l => P.sell(l, id)
 export function letHome(id: string) { leaveIfInside(id); mut(l => { const h = l.homes.find(x => x.id === id)!; h.tenant = h.tenant ? 0 : P.letPrice(l, h) }); sfx('coin') }
 export function fixHome(id: string) { mut(l => P.repair(l, id)); sfx('good'); toast('Good as new') }
 export function beginWorks(id: string, draft: Plan, cid: string) { mut(l => P.startWorks(l, id, draft, cid)); set({ builder: null }); sfx('party'); const l = get().life!, h = l.homes.find(x => x.id === id)!; if (l.at === id && !h.works) mut(x => { x.level = Math.min(x.level, h.plan.levels.length - 1); }); if (l.at === id && ['own', 'lot'].includes(l.scene) && !h.works) enterHome(id); toast(h.works ? 'Contractor hired. Sleep to let time pass' : 'Built. Go and take a look'); void save() }
+
+// ---------- love and family ----------
+const quiz = (rows: [string, string, string[]][], n: number): Question[] => shuffle(R, rows).slice(0, n).map(([q, a, w]) => ({ q, answer: a, options: shuffle(R, [a, ...w]) }))
+export function goOnDate(id: string, idea: string) { const l = get().life!, p = l.people.find(x => x.id === id)!, d = DATES.find(x => x.id === idea)!; if (V.dateBlock(l, p)) return; if (l.cash + l.savings < d.cost) return toast('Not enough cash for that'); startMini({ kind: 'quiz', title: d.name, hint: `An evening with ${p.given}`, ctx: `date:${id}:${idea}`, questions: quiz(TALKS, 3) }) }
+export function askOut(id: string): string { const l = get().life!, p = l.people.find(x => x.id === id)!; if (V.open(l, p)) return ''; mut(x => { x.seen.push('no:' + id) }); return 'That is kind of you, but I would rather stay friends. I hope that is okay.' }
+export function becomeCouple(id: string): string { const l = get().life!, p = l.people.find(x => x.id === id)!; if (!V.canCommit(l, p)) return 'Let us not rush. I like where this is going.'; mut(x => V.commit(x, x.people.find(q => q.id === id)!)); sfx('party'); void save(); return 'I was hoping you would ask. Yes!' }
+export function proposeWith(ring: string): string { const l = get().life!; if (V.proposeBlock(l)) return ''; let ok = false; mut(x => { ok = V.propose(x, ring) }); if (!ok) { toast('Not enough for that ring'); return '' } sfx('party'); void save(); return 'Yes. Yes! Of course, yes!' }
+export function planWedding(v: string, g: number, o: string, m: number) { let ok = false; mut(l => { ok = V.bookWedding(l, v, g, o, m) }); if (ok) { sfx('party'); toast(`Booked. The big day is in ${m} month${m > 1 ? 's' : ''}`) } else toast('Not enough for this plan yet') }
+export function attendWedding() { mut(l => { l.queue.shift() }); go('wedding') }
+export function mend() { startMini({ kind: 'quiz', title: 'Talk it through', hint: 'Listen first. Find the reply that helps', ctx: 'mend', questions: quiz(MENDS, 3) }) }
+export function loveStep(k: 'part' | 'separate' | 'reconcile' | 'divorce') { mut(l => { if (k === 'part') V.partWays(l); if (k === 'separate') V.separate(l); if (k === 'reconcile') V.reconcile(l); if (k === 'divorce') V.divorce(l) }); sfx(k === 'reconcile' ? 'good' : 'tap'); void save() }
+export function setLooking(v: 'men' | 'women' | 'all') { mut(l => { l.love.looking = v }) }
+export function sayHello(i: number) { mut(l => { const p = V.profiles(l)[i]; if (p && !l.people.some(q => q.id === p.id)) l.people.push(p) }); sfx('good'); toast('They said hello back. Look for them around the estate') }
+export function babyCare(id: string, what: 'food' | 'clean' | 'rest' | 'cuddle') { if (what === 'cuddle') { babySound('giggle'); mut(l => { F.careFor(l, id, 'cuddle', 1); pass(l, 10, 'rest') }); return } startMini(what === 'food' ? { kind: 'timing', title: 'Milk time', hint: 'Tilt the bottle just right', ctx: `baby:${id}:food`, rounds: 3, cta: 'Tilt' } : what === 'clean' ? { ...buildShift('nappy'), ctx: `baby:${id}:clean` } : { kind: 'sequence', title: 'Lullaby', hint: 'Repeat the tune softly', ctx: `baby:${id}:rest`, rounds: 2 }) }
+export function withKid(id: string, what: 'kidhw' | 'kidplay') { const k = get().life!.people.find(p => p.id === id)!, y = S.years(k.ageM); startMini(what === 'kidhw' ? { kind: 'quiz', title: `Homework with ${k.given}`, hint: 'Work it out together', ctx: `kidhw:${id}`, questions: lesson(R, y < 13 ? 1 : 2, 3) } : { kind: 'memory', title: `Playtime with ${k.given}`, hint: 'Find the pairs together', ctx: `kidplay:${id}`, rounds: 5 }) }
+export function checkup() { mut(l => { if (l.pregnancy) { l.pregnancy.checks++; l.pregnancy.due = false; l.love.trust = clamp(l.love.trust + 3); bump(l, 'stress', -6); pass(l, 60, 'rest') } }); sfx('good'); toast('A strong little heartbeat. All is well') }
+export function babyJab() { let n = ''; mut(l => { const b = F.jabDue(l); if (b) { b.kid!.jabs++; b.kid!.care.cuddle = clamp(b.kid!.care.cuddle - 15); n = b.given; pass(l, 40, 'rest') } }); babySound('cry'); toast(`${n} was very brave. A sticker for each arm`) }
+export function tryForBaby(on: boolean) { mut(l => { if (!on || !F.tryBlock(l)) l.trying = on }); toast(on ? 'You decide together to try for a baby' : 'You decide together to wait') }
+export function applyAdoption() { let ok = false; mut(l => { if (!F.adoptBlock(l)) { const [a, b] = [5, 11]; l.adoption = a + Math.floor(R() * (b - a + 1)); ok = true } }); if (ok) toast('Application sent. The agency will visit, then call') }
+export function welcomeBaby(names: { given: string; sex: 'female' | 'male' }[]) { mut(l => { l.queue.shift(); F.birth(l, R, names) }); babySound('cry'); sfx('party'); void save() }
+export function welcomeAdopted(c: { given: string; sex: 'female' | 'male'; ageM: number }) { mut(l => { l.queue.shift(); F.finishAdoption(l, R, c) }); sfx('party'); void save() }
+export function pauseAdoption() { mut(l => { l.queue.shift(); l.adoption = null }) }
+export function chooseFamilyEvent(i: number): string { let t = ''; mut(l => { t = F.chooseFamily(l, l.queue[0].data!, i) }); sfx('tap'); return t }
+export function enrolChild(pickId: string) { mut(l => { F.enrolKid(l, l.queue[0].data!, pickId); l.queue.shift() }); sfx('good') }
+export function kidBirthday(cost: number, joy: number) { mut(l => { const k = l.people.find(p => p.id === l.queue[0].data); if (cost) P.payOut(l, 'Birthday party', cost); if (k?.kid) { k.kid.joy = clamp(k.kid.joy + joy); k.bond = clamp(k.bond + joy * 0.7); S.say(l, `Celebrated ${k.given}’s birthday`) } l.queue.shift() }); sfx('party') }
+export function familyOuting(o: { name: string; cost: number; bond: number; hours: number }) { mut(l => { F.outing(l, o.cost, o.bond, o.name); pass(l, o.hours * 60, 'rest') }); sfx('party'); set({ modal: null }); toast(`${o.name}. A day to remember`); live.clock = get().life!.minute }
+export function setHousehold(p: Partial<Pick<Life, 'helper' | 'meals' | 'along' | 'support'>>) { mut(l => Object.assign(l, p)) }
+export function setChore(c: string, id: string) { mut(l => { if (id) l.chores[c] = id; else delete l.chores[c] }) }
+export function inviteHome(id: string, on: boolean) { mut(l => { const p = l.people.find(x => x.id === id)!; p.hh = on; p.bond = clamp(p.bond + (on ? 8 : -2)); S.say(l, on ? `${p.given} moved in with you` : `${p.given} moved back home`) }) }
+export function addFund(id: string, amt: number) { mut(l => { const k = l.people.find(p => p.id === id)!; const a = Math.min(amt, Math.max(0, l.cash)); if (a > 0) { S.book(l, `Education fund for ${k.given}`, -a); k.kid!.fund += a } }); sfx('coin') }
+export function takeFamilyLeave() { mut(l => { if (l.job && l.familyLeave > 0) { l.familyLeave--; l.job.off = true; bump(l, 'stress', -8) } }); toast('Family leave approved for today') }
+export function switchMember(id: string) { mut(l => F.switchTo(l, id, R)); const l = get().life!; set({ modal: null, near: null, nav: null, riding: false }); live.clock = l.minute; goHome(); toast(`You are now ${l.me.given}`); void save() }

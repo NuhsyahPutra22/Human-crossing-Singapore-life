@@ -1,5 +1,6 @@
 import type { Diet, Qual } from '../config/content'
 import type { BranchId, Fit } from '../config/service'
+import type { MealPlan } from '../config/family'
 import type { Plan } from './plan'
 import type { CourseId } from '../config/policy'
 export type Sex = 'female' | 'male'
@@ -8,8 +9,12 @@ export type Background = 'lower' | 'middle' | 'upper' | 'wealthy' | 'single' | '
 export type Mode = 'cozy' | 'realistic' | 'sandbox' | 'challenge'
 export type HairStyle = 'short' | 'bob' | 'ponytail' | 'bun' | 'curly' | 'tudung' | 'songkok'
 export interface Look { skin: string; hair: string; style: HairStyle; top: string; bottom: string; glasses?: boolean }
-export type Rel = 'self' | 'mother' | 'father' | 'guardian' | 'grandmother' | 'grandfather' | 'sister' | 'brother' | 'niece' | 'nephew' | 'son' | 'daughter' | 'aunt' | 'uncle' | 'cousin' | 'relative' | 'friend' | 'neighbour'
-export interface Person { id: string; given: string; sex: Sex; ageM: number; look: Look; rel: Rel; traits: string[]; bond: number; alive: boolean; job?: string; line?: string; unit?: boolean; parent?: string; spouse?: string; wage?: number }
+export type Rel = 'self' | 'mother' | 'father' | 'guardian' | 'grandmother' | 'grandfather' | 'sister' | 'brother' | 'niece' | 'nephew' | 'son' | 'daughter' | 'grandson' | 'granddaughter' | 'husband' | 'wife' | 'in-law' | 'aunt' | 'uncle' | 'cousin' | 'relative' | 'friend' | 'neighbour'
+export interface Person { id: string; given: string; sex: Sex; ageM: number; look: Look; rel: Rel; traits: string[]; bond: number; alive: boolean; job?: string; line?: string; unit?: boolean; parent?: string; spouse?: string; hh?: boolean; likes?: 'men' | 'women' | 'all'; taken?: boolean; interests?: string[]; kid?: Kid; wage?: number }
+export interface Kid { grade: number; joy: number; talent: string; fund: number; school: string; care: { food: number; clean: number; rest: number; cuddle: number }; jabs: number; other?: string; adopted?: boolean; left?: boolean }
+export interface Love { looking: 'men' | 'women' | 'all'; partner: string | null; stage: 'none' | 'dating' | 'engaged' | 'married' | 'separated'; trust: number; comm: number; tension: number; dates: number; since: number; last: number; met: string[] }
+export interface Wedding { venue: string; guests: number; outfit: string; left: number; cost: number }
+export interface Pregnancy { who: string; months: number; checks: number; due: boolean }
 export interface Needs { hunger: number; energy: number; hygiene: number; fun: number; stress: number; health: number }
 export interface Skills { knowledge: number; fitness: number; social: number; creativity: number; cooking: number }
 export interface School { stage: 'none' | 'preschool' | 'primary' | 'secondary' | CourseId; monthsLeft: number; avg: number; attended: number; missed: number; cca: string | null; psle: number | null; sec: number | null; quals: Qual[]; attendedToday: boolean; homework: boolean; best: number }
@@ -19,7 +24,7 @@ export interface Works { plan: Plan; left: number; total: number; by: string; co
 export interface Property { id: string; type: string; name: string; value: number; paid: number; loan: number; monthly: number; rate: number; mop: number; plan: Plan; placed: Placed[]; condition: number; quality: number; tenant: number; rented: boolean; rentCost: number; works: Works | null; since: number }
 export interface Bto { type: string; project: string; price: number; wait: number; stage: 'ballot' | 'choose' | 'building' | 'keys'; left: number; queueNo: number }
 export interface LedgerRow { m: number; text: string; amt: number }
-export interface Milestone { kind: 'birthday' | 'stage' | 'psle' | 'secexam' | 'pathway' | 'graduate' | 'loss' | 'job' | 'final' | 'event' | 'notice' | 'enlist' | 'vocation' | 'ord' | 'ict' | 'ballot' | 'keys'; title: string; text: string; data?: string }
+export interface Milestone { kind: 'birthday' | 'stage' | 'psle' | 'secexam' | 'pathway' | 'graduate' | 'loss' | 'job' | 'final' | 'event' | 'notice' | 'enlist' | 'vocation' | 'ord' | 'ict' | 'ballot' | 'keys' | 'wedding' | 'birth' | 'adopt' | 'enrol' | 'family' | 'kidbday'; title: string; text: string; data?: string }
 export type Status = 'citizen' | 'pr' | 'foreign'
 export interface Service { phase: 'none' | 'letter' | 'serving' | 'done' | 'exempt'; fit: Fit | null; branch: BranchId; voc: string | null; left: number; total: number; rank: number; score: number; trained: boolean; off: boolean; leave: number; hurt: number; volunteer: boolean; cycles: number; nextIct: number; ict: boolean; fitTestAge: number; best: number; held: Employment | null }
 export interface Drill { kind: 'course' | 'nav'; targets: string[]; done: number }
@@ -35,6 +40,7 @@ export interface Life {
   queue: Milestone[]; log: { ageM: number; text: string }[]; seen: string[]
   community: number; happinessSum: number; happinessN: number; generation: number; ancestors: Ancestor[]; heirloom: string | null
   delivery: { targets: string[]; done: number } | null; weather: 'clear' | 'rain'; joinedEvent: boolean
+  love: Love; wedding: Wedding | null; pregnancy: Pregnancy | null; trying: boolean; adoption: number | null; familyLeave: number; helper: boolean; meals: MealPlan; chores: Record<string, string>; along: boolean; support: number; selves: Record<string, any>; dated: string[]
   homes: Property[]; homeId: string; at: string; level: number; bto: Bto | null; btoTries: number
   status: Status; ns: Service; drill: Drill | null; cover: { health: boolean; life: boolean }; card: { limit: number; owed: number; full: boolean } | null; loan: { owed: number; monthly: number } | null; budget: number
   scene: string; pos: [number, number]

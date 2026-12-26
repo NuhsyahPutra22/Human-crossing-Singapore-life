@@ -3,14 +3,16 @@ import { BUILD_COST, CONTRACTORS, HOME_TYPES, HOUSING as R, homeType, type HomeT
 import type { Life, Property } from './types'
 import { book, salary, say, years } from './sim'
 import { costOf, joyOf, startPlan, type Plan } from './plan'
+import { partner } from './love'
 import { clamp, pick, range, seeded, uid, type Rand } from './rng'
 export const factor = (l: Life) => R.modeCost[l.mode]
 export const parentsAlive = (l: Life) => l.people.some(p => p.alive && ['mother', 'father'].includes(p.rel))
 /** With living parents who agree to be co-applicants you count as a family; otherwise you apply as a single. */
-export const asFamily = (l: Life) => parentsAlive(l)
+export const asFamily = (l: Life) => parentsAlive(l) || ['engaged', 'married'].includes(l.love.stage) || l.people.some(p => p.alive && p.kid && p.hh)
 export const owned = (l: Life) => l.homes.filter(h => !h.rented)
 export const myHome = (l: Life) => l.homes.find(h => h.id === l.homeId) ?? null
-export const income = (l: Life) => (l.job && !l.job.partTime ? salary(l) : 0)
+/** Your pay, plus your spouse’s when you are married and living together. */
+export const income = (l: Life) => (l.job && !l.job.partTime ? salary(l) : 0) + (l.love.stage === 'married' && partner(l)?.hh ? partner(l)!.wage ?? 0 : 0)
 export const equity = (h: Property) => h.rented ? 0 : h.value - h.loan
 const sandbox = (l: Life) => l.mode === 'sandbox'
 /** Returns null when allowed, or the reason in plain words. */
