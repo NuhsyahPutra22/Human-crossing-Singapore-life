@@ -6,6 +6,9 @@ import { Person as Body, heightAt, type Motion } from './Person'
 import { ROOMS } from './rooms'
 import { HALF } from './town'
 import { CAMP, CAMP_HALF } from './camp'
+import { CITY_HALF, STOPS, TRACK, TRACK_HALF } from './city'
+import { VehicleBody } from './Vehicle'
+import { vehicleType } from '../config/transport'
 import { FLOOR_H, insideAt } from './house'
 import { OUTFITS } from '../config/family'
 import { BRANCHES } from '../config/service'
@@ -13,7 +16,7 @@ import type { Box2 } from './kit'
 import { findPath } from './path'
 import { whereIs } from './schedule'
 import { live } from '../game/live'
-import { busy, hitCheckpoint, mut, sleep, toast, useGame } from '../game/store'
+import { crash, busy, hitCheckpoint, mut, sleep, toast, useGame } from '../game/store'
 import { decayNeeds, years } from '../game/sim'
 import { PLACE_IN, activeSpots, suggest } from '../game/spots'
 import type { Life, Person } from '../game/types'
@@ -23,25 +26,30 @@ const TURN = (a: number, b: number, t: number) => { let d = (b - a) % (Math.PI *
 export function walkSpeed(l: Life, riding: boolean) { const y = years(l.me.ageM); return riding ? 9.5 : l.me.ageM < 13 ? 1.7 : y < 4 ? 3 : y < 10 ? 4.6 : y < 60 ? 5.4 : y < 76 ? 4.4 : 3.3 }
 
 export function Player({ colliders, scene }: { colliders: Box2[]; scene: string }) {
-  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), me = useGame(s => s.life!.me), riding = useGame(s => s.riding), { camera } = useThree()
+  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), me = useGame(s => s.life!.me), riding = useGame(s => s.riding), car = useGame(s => s.car), moto = car ? vehicleType(car).cls === 'bike' : false, tilt = useRef<THREE.Group>(null), { camera } = useThree()
   const look = useRef(new THREE.Vector3()), tick = useRef(0), dist = useRef(live.zoom)
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05), st = useGame.getState(), l = st.life; if (!l || !g.current) return
     const stop = busy(), K = live.keys
     let ix = live.joy.x + (K.has('d') || K.has('arrowright') ? 1 : 0) - (K.has('a') || K.has('arrowleft') ? 1 : 0), iz = live.joy.y + (K.has('s') || K.has('arrowdown') ? 1 : 0) - (K.has('w') || K.has('arrowup') ? 1 : 0)
-    const n = Math.hypot(ix, iz); if (n > 1) { ix /= n; iz /= n }
+    const vt = st.car ? vehicleType(st.car) : null, n = Math.hypot(ix, iz); if (n > 1) { ix /= n; iz /= n }
     const max = walkSpeed(l, st.riding) * (l.needs.energy < 8 ? 0.6 : 1), want = stop ? 0 : Math.min(1, n) * max
-    live.speed += (want - live.speed) * Math.min(1, dt * 11)
-    if (!stop && n > 0.08) { const a = Math.atan2(ix, iz) + live.yaw; live.ry = TURN(live.ry, a, Math.min(1, dt * 12)); live.x += Math.sin(a) * live.speed * dt; live.z += Math.cos(a) * live.speed * dt }
+    if (vt) { // vehicles: up to go, down to brake then reverse, sideways to steer
+      const lim = scene === 'track' ? Math.min(9.5, vt.speed) : vt.speed, gas = stop ? 0 : -iz, goal = gas > 0.05 ? gas * lim : gas < -0.05 ? gas * 4.2 : 0, rate = gas < -0.05 && live.speed > 0.3 ? 2.6 : Math.abs(gas) > 0.05 ? 0.95 : 1.1
+      live.speed += (goal - live.speed) * Math.min(1, dt * rate); if (Math.abs(gas) < 0.05 && Math.abs(live.speed) < 0.35) live.speed = 0; if (stop) live.speed = 0; live.steer += ((stop ? 0 : ix) - live.steer) * Math.min(1, dt * 9)
+      live.ry -= live.steer * dt * 2.5 * live.speed / (Math.abs(live.speed) + 3.2) * (vt.cls === 'bike' ? 1.15 : 1); live.x += Math.sin(live.ry) * live.speed * dt; live.z += Math.cos(live.ry) * live.speed * dt; if (Math.abs(live.speed) > 0.6) live.yaw = TURN(live.yaw, live.ry + Math.PI, Math.min(1, dt * 2.6))
+      if (tilt.current) tilt.current.rotation.z = vt.cls === 'bike' ? live.steer * Math.min(1, live.speed / 8) * 0.42 : -live.steer * Math.min(1, live.speed / 12) * 0.05
+    } else live.speed += (want - live.speed) * Math.min(1, dt * 11)
+    if (!vt && !stop && n > 0.08) { const a = Math.atan2(ix, iz) + live.yaw; live.ry = TURN(live.ry, a, Math.min(1, dt * 12)); live.x += Math.sin(a) * live.speed * dt; live.z += Math.cos(a) * live.speed * dt }
     // push out of walls
-    const rad = scene === 'own' || scene === 'lot' ? 0.26 : 0.32, home = scene === 'own' || scene === 'lot' ? l.homes.find(h => h.id === l.at)?.plan : undefined, base = home ? l.level * FLOOR_H : 0, room = ROOMS[scene] ?? (scene === 'own' && home ? { w: home.w, d: home.d } : undefined), bx = room ? room.w / 2 - 0.35 : scene === 'lot' && home ? home.w / 2 + 8 : scene === 'camp' ? CAMP_HALF[0] : HALF, bz = room ? room.d / 2 - 0.35 : scene === 'lot' && home ? home.d / 2 + 5 : scene === 'camp' ? CAMP_HALF[1] : HALF - 6
-    for (const c of colliders) { if (c.ghost || (c.y0 ?? 0) > 1.6 || (c.y1 ?? 3) < 0.2) continue; const dx = live.x - c.x, dz = live.z - c.z, px = c.w / 2 + rad - Math.abs(dx), pz = c.d / 2 + rad - Math.abs(dz); if (px > 0 && pz > 0) { if (px < pz) live.x += Math.sign(dx || 1) * px; else live.z += Math.sign(dz || 1) * pz } }
+    const rad = scene === 'own' || scene === 'lot' ? 0.26 : vt ? (vt.cls === 'bike' ? 0.5 : 0.95) : 0.32, home = scene === 'own' || scene === 'lot' ? l.homes.find(h => h.id === l.at)?.plan : undefined, base = home ? l.level * FLOOR_H : 0, room = ROOMS[scene] ?? (scene === 'own' && home ? { w: home.w, d: home.d } : undefined), bx = room ? room.w / 2 - 0.35 : scene === 'lot' && home ? home.w / 2 + 8 : scene === 'city' ? CITY_HALF[0] : scene === 'track' ? TRACK_HALF[0] : scene === 'camp' ? CAMP_HALF[0] : HALF, bz = room ? room.d / 2 - 0.35 : scene === 'lot' && home ? home.d / 2 + 5 : scene === 'city' ? CITY_HALF[1] : scene === 'track' ? TRACK_HALF[1] : scene === 'camp' ? CAMP_HALF[1] : HALF - 6
+    for (const c of colliders) { if (c.ghost || (c.y0 ?? 0) > 1.6 || (c.y1 ?? 3) < 0.2) continue; const dx = live.x - c.x, dz = live.z - c.z, px = c.w / 2 + rad - Math.abs(dx), pz = c.d / 2 + rad - Math.abs(dz); if (px > 0 && pz > 0) { if (vt && Math.abs(live.speed) > 1) { live.speed *= -0.25; crash() } if (px < pz) live.x += Math.sign(dx || 1) * px; else live.z += Math.sign(dz || 1) * pz } }
     live.x = Math.max(-bx, Math.min(bx, live.x)); live.z = Math.max(-bz, Math.min(bz, live.z))
     const inHouse = scene === 'lot' && !!home && (l.level > 0 || insideAt(home, 0, live.x, live.z)); if (inHouse !== st.inHouse) useGame.setState({ inHouse })
     g.current.position.set(live.x, base, live.z); g.current.rotation.y = live.ry; motion.current.speed = stop ? 0 : live.speed
     // camera
     const h = heightAt(l.me.ageM / 12), iso = st.cam === 'iso', inside = !!room || inHouse, pitch = iso ? 0.85 : home && inside ? Math.max(0.78, live.pitch) : inside ? Math.max(0.5, live.pitch) : live.pitch
-    let d = iso ? live.zoom * (inside ? 1.5 : 2.6) : live.zoom * (inside ? 1.05 : 1)
+    let d = (iso ? live.zoom * (inside ? 1.5 : 2.6) : live.zoom * (inside ? 1.05 : 1)) * (vt ? 1.3 : 1)
     const tx = live.x, ty = base + h * 0.8 + 0.25, tz = live.z, cx = Math.sin(live.yaw) * Math.cos(pitch), cz = Math.cos(live.yaw) * Math.cos(pitch), cy = Math.sin(pitch)
     if (!inside) for (let s = 1; s < d; s += 0.5) { const x = tx + cx * s, y = ty + cy * s, z = tz + cz * s; const hit = colliders.find(c => c.w * c.d > 5 && y > (c.y0 ?? 0) - 0.2 && y < (c.y1 ?? 3) + 0.2 && Math.abs(x - c.x) < c.w / 2 + 0.3 && Math.abs(z - c.z) < c.d / 2 + 0.3); if (hit) { const leaves = hit.ghost && hit.w === hit.d; d = Math.max(leaves ? Math.min(d, 4.4) : 1.6, s - 0.6); break } }
     dist.current = live.snap || d < dist.current ? d : dist.current + (d - dist.current) * Math.min(1, dt * 4)
@@ -50,7 +58,7 @@ export function Player({ colliders, scene }: { colliders: Box2[]; scene: string 
     camera.lookAt(look.current)
     // clock and nearest thing to use
     if (!stop && st.speed) { live.clock += dt * 1.6 * st.speed; if (live.clock - l.minute >= 5 || live.clock < l.minute) { const m = live.clock < l.minute ? 0 : live.clock - l.minute; if (m) mut(x => { x.minute += m; decayNeeds(x, m) }); else live.clock = l.minute; if (useGame.getState().life!.minute >= 1439) { toast('You fell asleep on your feet. Someone carried you home'); sleep() } } }
-    if (l.drill && !stop) { live.drillT += dt; const t = CAMP[l.drill.targets[l.drill.done]]; if (Math.hypot(live.x - t[0], live.z - t[1]) < 1.7) hitCheckpoint() }
+    if (l.drill && !stop) { live.drillT += dt; const id = l.drill.targets[l.drill.done], t = CAMP[id] ?? TRACK[id], drive = l.drill.kind === 'drive'; if (Math.hypot(live.x - t[0], live.z - t[1]) < (drive ? 2.9 : 1.7) && (!drive || !STOPS.includes(id) || Math.abs(live.speed) < 0.5)) hitCheckpoint() }
     if ((tick.current += dt) > 0.12) {
       tick.current = 0; let best: { id: string; label: string } | null = null, bd = 1e9
       for (const s of activeSpots(l)) { const q = Math.hypot(live.x - s.x, live.z - s.z); if (q < (s.r ?? 1.4) + 0.35 && q < bd) { const label = s.label(l); if (label) { bd = q; best = { id: s.id, label } } } }
@@ -59,7 +67,7 @@ export function Player({ colliders, scene }: { colliders: Box2[]; scene: string 
     }
   })
   const branch = useGame(s => s.life!.ns.branch), suit = useGame(s => scene === 'wedding' ? OUTFITS.find(o => o.id === s.life!.wedding?.outfit)?.color ?? '#fbfaf5' : ''), look2 = useMemo(() => suit ? { ...me.look, top: suit, bottom: suit } : scene === 'camp' || scene === 'bunk' ? { ...me.look, top: me.look.style === 'tudung' ? '#3b4434' : BRANCHES[branch].color, bottom: '#3b4434' } : me.look, [me.look, scene, branch, suit])
-  return <group ref={g}><Body look={look2} ageM={me.ageM} motion={motion} riding={riding} /></group>
+  return <group ref={g}>{car ? <group ref={tilt}>{moto && <Body look={look2} ageM={me.ageM} motion={motion} riding="moto" />}<VehicleBody id={car} /></group> : <Body look={look2} ageM={me.ageM} motion={motion} riding={riding} />}</group>
 }
 
 function Npc({ p, grid, x, z, follow, wed, lag }: { p: Person; grid: Uint8Array | null; x: number; z: number; follow: boolean; wed: boolean; lag: number }) {
@@ -90,7 +98,7 @@ export function Npcs({ grid, scene }: { grid: Uint8Array | null; scene: string }
 export function Markers() {
   const near = useGame(s => s.near), nav = useGame(s => s.nav), l = useGame(s => s.life!), a = useRef<THREE.Mesh>(null), b = useRef<THREE.Mesh>(null)
   const spot = near && !near.id.startsWith('npc') ? activeSpots(l).find(s => s.id === near.id) : undefined
-  const key = l.drill ? (l.drill.kind === 'course' ? l.drill.targets[l.drill.done] : null) : l.delivery ? l.delivery.targets[l.delivery.done] : nav ?? suggest(l)?.nav, to = key ? PLACE_IN[l.scene]?.[key] ?? null : null
+  const key = l.drill ? (l.drill.kind !== 'nav' ? l.drill.targets[l.drill.done] : null) : l.delivery ? l.delivery.targets[l.delivery.done] : nav ?? suggest(l)?.nav, to = key ? PLACE_IN[l.scene]?.[key] ?? null : null
   useFrame(({ clock }) => { const t = clock.elapsedTime; if (a.current) { a.current.position.y = 1.9 + Math.sin(t * 4) * 0.12; a.current.rotation.y = t * 2 } if (b.current) { (b.current.material as THREE.MeshBasicMaterial).opacity = 0.34 + Math.sin(t * 3) * 0.1; if (to && nav && Math.hypot(live.x - to[0], live.z - to[1]) < 2.5) useGame.setState({ nav: null }) } })
   return <>{spot && <group position-y={['own', 'lot'].includes(l.scene) ? l.level * FLOOR_H : 0}><mesh ref={a} position={[spot.x, 1.9, spot.z]} rotation-x={Math.PI}><coneGeometry args={[0.2, 0.36, 4]} /><meshBasicMaterial color="#ffd23f" /></mesh></group>}
     {to && <mesh ref={b} position={[to[0], 7, to[1]]}><cylinderGeometry args={[0.42, 0.42, 14, 10, 1, true]} /><meshBasicMaterial color="#ffd23f" transparent opacity={0.35} side={THREE.DoubleSide} depthWrite={false} /></mesh>}</>

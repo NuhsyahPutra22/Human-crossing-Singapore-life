@@ -11,6 +11,11 @@ import { FINANCE } from '../config/finance'
 import { FIT_TEXT, SERVICE, type BranchId } from '../config/service'
 import { assess, campDay, enlist, post, todaysTraining, trainingDone, upgrade, volunteer } from './service'
 import { CAMP } from '../world/camp'
+import { CITY, TRACK } from '../world/city'
+import * as C from './company'
+import * as M from './wealth'
+import { bizType } from '../config/business'
+import { ROAD_RULES, TRANSPORT, vehicleType, type VClass } from '../config/transport'
 import { babySound, hush } from './voice'
 import * as V from './love'
 import * as F from './household'
@@ -27,15 +32,15 @@ import { PLACES } from '../world/town'
 import { saveLife } from './save'
 import { sfx } from './audio'
 
-export type Modal = null | { t: 'stall'; id: string } | { t: 'talk'; id: string } | { t: 'phone'; app?: string } | { t: 'shop' | 'cook' | 'sleep' | 'bus' | 'cca' | 'clinic' | 'club' | 'bag' | 'plaza' }
+export type Modal = null | { t: 'stall'; id: string } | { t: 'talk'; id: string } | { t: 'phone'; app?: string } | { t: 'mrt' | 'taxi' | 'drive' | 'shop' | 'cook' | 'sleep' | 'bus' | 'cca' | 'clinic' | 'club' | 'bag' | 'plaza' }
 export interface Mini { kind: 'quiz' | 'timing' | 'memory' | 'order' | 'change' | 'sequence' | 'command' | 'spot' | 'route' | 'vows'; title: string; hint: string; ctx: string; questions?: Question[]; orders?: { name: string; parts: string[] }[]; spots?: SpotRound[]; rounds?: number; cta?: string; exam?: boolean }
 export interface Deco { item: string; x: number; z: number; rot: number; from?: string }
 interface State {
   screen: 'title' | 'create' | 'play'; slot: number; life: Life | null; near: { id: string; label: string } | null; modal: Modal; mini: Mini | null; speed: 0 | 1 | 4
-  toasts: { id: number; text: string }[]; deco: Deco | null; nav: string | null; cam: 'third' | 'iso'; riding: boolean; saved: number; fade: number; inHouse: boolean; builder: string | null
+  toasts: { id: number; text: string }[]; deco: Deco | null; nav: string | null; cam: 'third' | 'iso'; riding: boolean; car: string | null; saved: number; fade: number; inHouse: boolean; builder: string | null
 }
 const R = Math.random
-export const useGame = create<State>(() => ({ screen: 'title', slot: 0, life: null, near: null, modal: null, mini: null, speed: 1, toasts: [], deco: null, nav: null, cam: 'third', riding: false, saved: 0, fade: 0, inHouse: false, builder: null }))
+export const useGame = create<State>(() => ({ screen: 'title', slot: 0, life: null, near: null, modal: null, mini: null, speed: 1, toasts: [], deco: null, nav: null, cam: 'third', riding: false, car: null, saved: 0, fade: 0, inHouse: false, builder: null }))
 const set = useGame.setState, get = useGame.getState
 let tid = 0
 const chatted = new Map<string, number>()
@@ -46,13 +51,14 @@ const pass = (l: Life, min: number, ctx: Ctx = 'active') => addClock(l, min, ctx
 export const busy = () => { const s = get(); return !!(s.modal || s.mini || s.deco || s.builder || s.life?.queue.length) }
 
 export async function save(quiet = true) { const { life, slot } = get(); if (!life) return; const l = structuredClone(life); if (l.scene !== 'ward') l.pos = [live.x, live.z]; await saveLife(slot, l); if (get().life) set({ saved: Date.now() }); if (!quiet) toast('Saved') }
-export function begin(slot: number, old: Life) { const life = upgrade(old); set({ screen: 'play', slot, life, modal: null, mini: null, near: null, speed: 1, nav: null, deco: null, builder: null, inHouse: false, riding: false }); place(life.pos[0], life.pos[1]); live.yaw = 0; live.ry = Math.PI; live.clock = life.minute; void save() }
+export function begin(slot: number, old: Life) { const life = upgrade(old); set({ screen: 'play', slot, life, modal: null, mini: null, near: null, speed: 1, nav: null, deco: null, builder: null, inHouse: false, riding: false, car: null }); place(life.pos[0], life.pos[1]); live.yaw = 0; live.ry = Math.PI; live.clock = life.minute; void save() }
 export function toTitle() { void save(); set({ screen: 'title', life: null, modal: null, mini: null, near: null }) }
 function place(x: number, z: number) { live.x = x; live.z = z; live.speed = 0; live.snap = true; live.npcs.clear() }
+export const isOutdoor = (s: string) => ['town', 'camp', 'lot', 'city', 'track'].includes(s)
 export function go(scene: string, at?: [number, number]) {
-  sfx('door'); hush(); const p = at ?? ROOMS[scene]?.entry ?? (scene === 'camp' ? CAMP.gate : PLACES.home)
-  mut(l => { l.scene = scene; l.pos = p }); place(p[0], p[1]); const out = scene === 'town' || scene === 'camp'; live.ry = out ? 0 : Math.PI; if (scene !== 'own' && scene !== 'lot') set({ inHouse: false }); live.yaw = scene === 'town' && p[1] > 30 ? Math.PI : scene === 'camp' && p[0] < -28 ? -Math.PI / 2 : 0
-  set(s => ({ near: null, riding: false, fade: s.fade + 1 }))
+  sfx('door'); hush(); const p = at ?? ROOMS[scene]?.entry ?? (scene === 'camp' ? CAMP.gate : scene === 'city' ? CITY.mrt : scene === 'track' ? TRACK.mrt : PLACES.home)
+  mut(l => { l.scene = scene; l.pos = p }); place(p[0], p[1]); const out = isOutdoor(scene); live.ry = out ? 0 : Math.PI; if (scene !== 'own' && scene !== 'lot') set({ inHouse: false }); live.yaw = scene === 'town' && p[1] > 30 ? Math.PI : scene === 'camp' && p[0] < -28 ? -Math.PI / 2 : scene === 'track' ? Math.PI * 0.1 : 0
+  set(s => ({ near: null, riding: false, car: null, fade: s.fade + 1 }))
 }
 const spend = (l: Life, text: string, amt: number) => { if (S.years(l.me.ageM) < 7 && l.cash < amt) { const k = Math.min(l.house.savings, amt); l.house.savings -= k; return true } if (l.cash < amt) { if (l.card && l.card.limit - l.card.owed >= amt) { l.card.owed += amt; l.ledger.unshift({ m: l.month, text: text + ' (card)', amt: -amt }); return true } return false } S.book(l, text, -amt); return true }
 const bump = (l: Life, k: keyof Life['needs'], v: number) => { l.needs[k] = clamp(l.needs[k] + v) }
@@ -64,7 +70,7 @@ export function buy(id: string) { const g = GOODS.find(x => x.id === id)!; let o
 export function useItem(id: string) {
   const g = GOODS.find(x => x.id === id)!
   if (g.kind === 'furniture') { if (!['home', 'own', 'lot'].includes(get().life!.scene)) return toast('Go home to place furniture'); const R2 = (n: number) => Math.round(n * 2) / 2; set({ modal: null, deco: { item: id, x: R2(live.x), z: R2(live.z), rot: 0 } }); return }
-  if (id === 'bicycle') { if (get().life!.scene !== 'town') return toast('You can only cycle outdoors'); if (S.years(get().life!.me.ageM) < 6) return toast('Your feet do not reach the pedals yet'); set(s => ({ riding: !s.riding, modal: null })); return }
+  if (id === 'bicycle') { if (get().life!.scene !== 'town') return toast('You can only cycle outdoors'); if (S.years(get().life!.me.ageM) < 6) return toast('Your feet do not reach the pedals yet'); set(s => ({ riding: !s.riding, car: null, modal: null })); return }
   if (g.kind === 'grocery' || id === 'umbrella' || id === 'flowers') return toast(g.kind === 'grocery' ? 'Use the stove at home to cook with this' : id === 'umbrella' ? 'It opens by itself when it rains' : 'Talk to someone and give it as a gift')
   mut(l => { if (id === 'snack') { l.bag.snack--; bump(l, 'hunger', 14); bump(l, 'fun', 4) } if (id === 'toy') { bump(l, 'fun', 12); pass(l, 20) } if (id === 'book') { l.bag.book--; l.skills.knowledge = clamp(l.skills.knowledge + 3); bump(l, 'fun', 5); bump(l, 'stress', -8); pass(l, 60, 'rest') } })
   sfx('good'); toast(id === 'snack' ? 'Crunchy' : id === 'toy' ? 'Round and round it goes' : 'You finish the novel in one go')
@@ -74,7 +80,7 @@ const roomOwner = (l: Life): { placed: Placed[] } => l.scene === 'home' ? l : l.
 export function placeDeco() { const d = get().deco; if (!d) return; mut(l => { if (!d.from) l.bag[d.item]--; const p: Placed = { id: d.from ?? uid(R), item: d.item, x: d.x, z: d.z, rot: d.rot, lv: l.scene === 'home' ? 0 : l.level }, at = roomOwner(l); at.placed = at.placed.filter(q => q.id !== p.id).concat(p); if (!d.from) bump(l, 'fun', GOODS.find(g => g.id === d.item)?.joy ?? 3) }); sfx('good'); set({ deco: null }) }
 export function storeDeco() { const d = get().deco; if (!d) return; if (d.from) mut(l => { const at = roomOwner(l); at.placed = at.placed.filter(p => p.id !== d.from); l.bag[d.item] = (l.bag[d.item] ?? 0) + 1 }); set({ deco: null }) }
 const wake = () => { const l = get().life!, camp = l.ns.phase === 'serving' && campDay(l); if (!camp && P.myHome(l)) { enterHome(l.homeId, true); return get().life! } mut(x => { x.scene = camp ? 'bunk' : 'home'; x.level = 0 }); camp ? place(-1.4, 2.5) : place(4.7, -2.2); set({ inHouse: false }); return get().life! }
-export function sleep() { mut(l => S.endDay(l, R)); const l = wake(); live.yaw = 0; live.clock = l.minute; set(s => ({ modal: null, near: null, riding: false, fade: s.fade + 1 })); void save(); sfx('good') }
+export function sleep() { set({ car: null }); mut(l => S.endDay(l, R)); const l = wake(); live.yaw = 0; live.clock = l.minute; set(s => ({ modal: null, near: null, riding: false, fade: s.fade + 1 })); void save(); sfx('good') }
 export function skip(months: number) { mut(l => { S.skipTo(l, l.me.ageM + months, R) }); wake(); live.yaw = 0; live.clock = 7 * 60; set(s => ({ modal: null, near: null, riding: false, fade: s.fade + 1 })); void save(); sfx('good') }
 export function rest(what: 'shower' | 'tv' | 'nap' | 'milk' | 'meal') {
   if (what === 'milk' && get().life!.me.ageM < 36) babySound('cry')
@@ -115,6 +121,8 @@ export function finishMini(score: number) {
       case 'vows': V.marry(l, score); l.queue.push({ kind: 'job', title: 'Just married!', text: `${V.partner(l)!.given} is laughing and crying at once. The room is on its feet. From today you share a home, a budget and the last curry puff.` }); break
       case 'baby': F.careFor(l, arg, arg2 as 'food', score); pass(l, 15, 'rest'); extra = { food: 'Burp! All full', clean: 'Fresh and powdery', rest: 'Fast asleep' }[arg2] ?? ''; break
       case 'kidhw': case 'kidplay': { const k = l.people.find(x => x.id === arg)!; k.bond = clamp(k.bond + 4 + score * 4); if (k.kid) { if (ctx === 'kidhw') k.kid.grade = clamp(k.kid.grade + score * 3); else k.kid.joy = clamp(k.kid.joy + 6) } bump(l, 'fun', 6); pass(l, 45, 'rest'); extra = ctx === 'kidhw' ? `${k.given} says you explain it better than the teacher` : `${k.given} wants to play again immediately`; break }
+      case 'biz': { const b = l.biz.find(x => x.id === arg)!; C.workShift(l, b, score); pass(l, 300, 'rest'); extra = `${b.name}: a ${score > 0.8 ? 'brilliant' : score > 0.5 ? 'good' : 'rough'} day`; break }
+      case 'theory': S.book(l, 'Theory test fee', -TRANSPORT.theoryFee); if (score >= TRANSPORT.theoryPass) { l.licence.theory = true; extra = 'Theory test passed. Lessons are open at Kranji'; S.say(l, 'Passed the driving theory test') } else extra = 'Not a pass yet. Read up and try again'; pass(l, 50); break
       case 'training': trainingDone(l, score, arg, R); break
       case 'medical': { const f = assess(l, score); l.queue.push({ kind: 'notice', title: `Medical result: ${f}`, text: `You are ${FIT_TEXT[f]}. ${f === 'E' ? 'The board will confirm your exemption.' : 'Your enlistment notice will come when you turn 18, or after your current course.'} Regular workouts before you enlist will make training easier.` }); pass(l, 60); break }
       case 'fittest': { const k = score * 0.75 + l.skills.fitness / 100 * 0.45, t = k > 0.85 ? 3 : k > 0.65 ? 2 : k > 0.42 ? 1 : 0, a = SERVICE.fitnessAward[t]; l.ns.fitTestAge = S.years(l.me.ageM); sk.fitness = clamp(sk.fitness + 2); if (a) S.book(l, 'Fitness test award', a); l.queue.push({ kind: 'notice', title: ['Not a pass yet', 'Fitness test: pass', 'Fitness test: silver', 'Fitness test: gold'][t], text: t ? `You earn $${a}. See you next year.` : 'No worries. Train at the fitness corner and try again next year.' }); pass(l, 45); break }
@@ -147,7 +155,7 @@ export function chat(p: Person, how: 'chat' | 'joke' | 'gift' | 'help' | 'hug', 
 }
 
 // ---------- town ----------
-export function busTo(id: string) { let ok = false; mut(l => { const y = S.years(l.me.ageM), f = y < 7 ? 0 : S.isStudent(l) ? POLICY.busFare.student : y >= 60 ? POLICY.busFare.senior : POLICY.busFare.adult; ok = f === 0 || l.cash >= f; if (!ok) return; if (f) S.book(l, 'Bus fare', -f); pass(l, 15, 'rest') }); if (!ok) return toast('Not enough for the fare'); set({ modal: null }); go('town', PLACES[id]) }
+export function busTo(id: string) { let ok = false; mut(l => { const y = S.years(l.me.ageM), f = y < 7 ? 0 : S.isStudent(l) ? POLICY.busFare.student : y >= 60 ? POLICY.busFare.senior : POLICY.busFare.adult; ok = f === 0 || M.freeRide(l) || l.cash >= f; if (!ok) return; if (f && !M.freeRide(l)) S.book(l, 'Bus fare', -f); pass(l, 15, 'rest') }); if (!ok) return toast('Not enough for the fare'); set({ modal: null }); go('town', PLACES[id]) }
 export function treat() { let ok = false; mut(l => { const cost = S.years(l.me.ageM) >= 60 ? 9 : 18; if (S.years(l.me.ageM) < 18) { l.house.savings = Math.max(0, l.house.savings - cost); ok = true } else if (l.cpf.ma >= cost) { l.cpf.ma -= cost; ok = true } else ok = spend(l, 'Clinic visit', cost); if (ok) { if (l.job && !l.job.workedToday && l.needs.health < 65) { l.job.off = true; l.ledger.unshift({ m: l.month, text: 'Medical leave given for today', amt: 0 }) } bump(l, 'health', 28); bump(l, 'stress', -5); pass(l, 45, 'rest') } }); sfx(ok ? 'good' : 'bad'); toast(ok ? 'Check-up done. You feel better' : 'Not enough for the visit'); set({ modal: null }) }
 export function joinPlaza() { mut(l => { const e = S.eventNow(l); if (!e) return; l.joinedEvent = true; l.community += 3; bump(l, 'fun', 25); bump(l, 'stress', -12); bump(l, 'hunger', 20); l.people.forEach(p => { p.bond = clamp(p.bond + 3) }); S.say(l, `Joined ${e.name} at the plaza`); if (S.years(l.me.ageM) >= 18 && l.people.filter(p => p.rel === 'friend').length < 16 && R() < 0.6) { const f = V.newFriend(l, R, 'neighbour', 30); l.queue.push({ kind: 'notice', title: `You met ${f.given}`, text: `You shared a table with ${f.given}, who likes ${f.interests!.join(' and ')}. Look for them around the estate.` }) } pass(l, 90, 'rest') }); sfx('party'); set({ modal: null }); toast('A lovely time with the neighbours') }
 export function moveSavings(amt: number) { mut(l => { const a = amt > 0 ? Math.min(l.cash, amt) : -Math.min(l.savings, -amt); if (Math.abs(a) < 0.01) return; l.savings += a; S.book(l, a > 0 ? 'To savings' : 'From savings', -a) }); sfx('coin') }
@@ -169,9 +177,10 @@ export function startTraining() {
   startMini({ ...buildShift(t.id), ctx: 'training:' + t.id })
 }
 export function hitCheckpoint() { const l = get().life!, d = l.drill!; sfx('coin'); if (d.done + 1 < d.targets.length) mut(x => { x.drill!.done++ }); else {
+  if (d.kind === 'drive') return endDrive(clamp(1.08 - (d.bumps ?? 0) * 0.13 - Math.max(0, live.drillT - 75) * 0.006, 0.1, 1))
   let len = 0; const pts = [d.kind === 'course' ? CAMP.start : CAMP.board, ...d.targets.map(t => CAMP[t])]; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
   const ideal = len / 5.4, easy = d.kind === 'course' ? 1.8 : 2.6; endDrill(clamp(1.2 - (live.drillT / ideal - easy) * 0.16, 0.25, 1)) } }
-export function endDrill(score: number) { const d = get().life!.drill; if (!d) return; mut(l => { l.drill = null; trainingDone(l, score, d.kind, R) }); live.clock = get().life!.minute; sfx(score > 0.5 ? 'party' : 'bad'); toast(`${d.kind === 'course' ? 'Obstacle course' : 'Navigation walk'} done, ${Math.round(score * 100)}%`); void save() }
+export function endDrill(score: number) { const d = get().life!.drill; if (!d) return; if (d.kind === 'drive') return endDrive(score); mut(l => { l.drill = null; trainingDone(l, score, d.kind, R) }); live.clock = get().life!.minute; sfx(score > 0.5 ? 'party' : 'bad'); toast(`${d.kind === 'course' ? 'Obstacle course' : 'Navigation walk'} done, ${Math.round(score * 100)}%`); void save() }
 export function sickBay() { mut(l => { l.ns.hurt = 0; bump(l, 'health', 22); bump(l, 'stress', -6); pass(l, 60, 'rest') }); sfx('good'); toast('Checked, bandaged and cleared by the medic') }
 
 // ---------- finance ----------
@@ -189,7 +198,7 @@ export function takeLeave() { mut(l => { if (l.job && (l.job.leave ?? 14) > 0) {
 /** Steps into a home you own or rent. With `bed`, you wake up beside the bed. */
 export function enterHome(id: string, bed = false) {
   const h = get().life!.homes.find(x => x.id === id); if (!h) return go('home'); if (h.tenant) return toast('Your tenant lives there now')
-  let lv = 0, at = arrival(h); if (bed) for (let i = 0; i < h.plan.levels.length; i++) { const b = h.plan.levels[i].items.find(x => x.t === 'bed'); if (b) { lv = i; at = standBy(h.plan, i, b); break } }
+  set({ car: null }); let lv = 0, at = arrival(h); if (bed) for (let i = 0; i < h.plan.levels.length; i++) { const b = h.plan.levels[i].items.find(x => x.t === 'bed'); if (b) { lv = i; at = standBy(h.plan, i, b); break } }
   mut(l => { l.at = id; l.level = lv; l.scene = sceneOf(h); l.pos = at }); place(at[0], at[1]); live.yaw = 0; live.ry = Math.PI; if (!bed) sfx('door'); set(s => ({ near: null, riding: false, inHouse: lv > 0, fade: s.fade + 1 }))
 }
 export const goHome = () => { const l = get().life!; P.myHome(l) && !P.myHome(l)!.tenant ? enterHome(l.homeId) : go('home') }
@@ -249,3 +258,45 @@ export function inviteHome(id: string, on: boolean) { mut(l => { const p = l.peo
 export function addFund(id: string, amt: number) { mut(l => { const k = l.people.find(p => p.id === id)!; const a = Math.min(amt, Math.max(0, l.cash)); if (a > 0) { S.book(l, `Education fund for ${k.given}`, -a); k.kid!.fund += a } }); sfx('coin') }
 export function takeFamilyLeave() { mut(l => { if (l.job && l.familyLeave > 0) { l.familyLeave--; l.job.off = true; bump(l, 'stress', -8) } }); toast('Family leave approved for today') }
 export function switchMember(id: string) { mut(l => F.switchTo(l, id, R)); const l = get().life!; set({ modal: null, near: null, nav: null, riding: false }); live.clock = l.minute; goHome(); toast(`You are now ${l.me.given}`); void save() }
+
+// ---------- businesses ----------
+const biz = (id: string, f: (l: Life, b: Life['biz'][number]) => void) => mut(l => { const b = l.biz.find(x => x.id === id); if (b) f(l, b) })
+export function startBiz(type: string, name: string, extra: number) { const l = get().life!, t = bizType(type); if (C.openBlock(l, t)) return; mut(x => { C.openBiz(x, type, name, extra, R) }); sfx('party'); void save(); toast(`${name} is registered`) }
+export function tuneBiz(id: string, p: Partial<Pick<Life['biz'][number], 'price' | 'ads' | 'auto' | 'supplier' | 'name'>>) { biz(id, (_, b) => { if (p.supplier && p.supplier !== b.supplier) { b.deal = 0; b.dealAt = -99 } Object.assign(b, p) }) }
+export function bizMoney(id: string, amt: number) { biz(id, (l, b) => C.draw(l, b, amt)); sfx('coin') }
+export function stockUp(id: string, n: number) { let ok = false; biz(id, (_, b) => { ok = C.restock(b, n) }); sfx(ok ? 'coin' : 'bad'); if (!ok) toast('Not enough in the business account') }
+export function hireFor(id: string, i: number) { biz(id, (l, b) => { const s = staffPool(l, b)[i]; if (s && !b.staff.some(x => x.id === s.id)) C.hireStaff(b, structuredClone(s)) }); sfx('good') }
+const pools = new Map<string, ReturnType<typeof C.applicants>>()
+/** The same three applicants until the month changes. */
+export function staffPool(l: Life, b: Life['biz'][number]) { const k = `${b.id}:${l.month}`; let p = pools.get(k); if (!p) { pools.clear(); pools.set(k, p = C.applicants(l, b, R)) } return p }
+export function staffPay(id: string, sid: string, d: number) { biz(id, (_, b) => { const s = b.staff.find(x => x.id === sid)!; s.wage = Math.max(400, s.wage + d); s.mood = clamp(s.mood + Math.sign(d) * 4) }) }
+export function letGo(id: string, sid: string) { biz(id, (_, b) => { const s = b.staff.find(x => x.id === sid)!; b.cash -= s.wage; b.staff = b.staff.filter(x => x !== s); b.staff.forEach(x => { x.mood = clamp(x.mood - 5) }) }) }
+export function haggle(id: string, ask: number): boolean { let ok = false; biz(id, (l, b) => { ok = R() < C.dealChance(l, b, ask); b.dealAt = l.month; if (ok) b.deal = Math.max(b.deal, ask); l.skills.social = clamp(l.skills.social + 0.8) }); sfx(ok ? 'good' : 'bad'); return ok }
+export function growBiz(id: string) { biz(id, (l, b) => { if (!C.expandBlock(l, b)) C.expand(l, b) }); sfx('party') }
+export function leaveBiz(id: string) { mut(l => C.sellBiz(l, id)); const l = get().life!; if (l.scene.startsWith('biz') && l.at === id) go('town', PLACES.unit0); sfx('coin'); void save() }
+export function workBiz(id: string) { const l = get().life!, b = l.biz.find(x => x.id === id)!; if (b.worked) return toast('You have done your part today'); if (b.wait) return toast('Waiting for the food licence'); if (l.minute > 20 * 60) return toast('Too late to start today'); startMini({ ...buildShift(bizType(b.type).mini), title: b.name, ctx: 'biz:' + id }) }
+export function enterBiz(id: string) { const b = get().life!.biz.find(x => x.id === id)!, kind = bizType(b.type).kind; mut(l => { l.at = id }); set({ modal: null }); go(kind === 'food' ? 'bizfood' : kind === 'shop' ? 'bizshop' : 'bizoffice') }
+// ---------- investments ----------
+export function trade(id: string, amt: number) { let ok = false; mut(l => { ok = M.invest(l, id, amt) }); sfx(ok ? 'coin' : 'bad'); if (!ok) toast(amt > 0 ? 'Not enough cash, or below the $50 minimum' : 'Nothing to sell') }
+// ---------- getting around ----------
+export function setPass(on: boolean) { mut(l => { l.pass = on }) }
+export const farFare = (l: Life) => M.freeRide(l) ? 0 : TRANSPORT.mrt[M.fareKind(l)]
+export function rideTo(scene: string, spot?: [number, number], how: 'mrt' | 'taxi' = 'mrt') { const l = get().life!, from = l.scene, cost = how === 'mrt' ? farFare(l) : TRANSPORT.taxi.flag + (scene === from ? TRANSPORT.taxi.town : TRANSPORT.taxi.far); if (l.cash < cost) return toast('Not enough for the fare'); mut(x => { if (cost) S.book(x, how === 'mrt' ? 'MRT fare' : 'Taxi fare', -cost); pass(x, how === 'mrt' ? 25 : scene === from ? 6 : 14, 'rest'); if (how === 'mrt') x.needs.stress = clamp(x.needs.stress + 1) }); set({ modal: null }); go(scene, spot); live.clock = get().life!.minute }
+export function getIn(type: string) { const l = get().life!; if (!['town', 'lot', 'city'].includes(l.scene)) return toast('Bring it out when you are outdoors'); live.speed = 0; live.steer = 0; set({ car: type, riding: false, modal: null, near: null }); sfx('door') }
+export function getOut() { live.speed = 0; set({ car: null }); sfx('door') }
+export function driveTo(scene: string, spot?: [number, number]) { const c = get().car; mut(l => pass(l, 12, 'rest')); set({ modal: null }); go(scene, spot); set({ car: c }); live.clock = get().life!.minute }
+export function theoryTest() { startMini({ kind: 'quiz', title: 'Driving theory test', hint: 'Six questions. Get at least five right', ctx: 'theory', exam: true, questions: quiz(ROAD_RULES, 6) }) }
+export function startDrive(cls: VClass, test: boolean) {
+  const l = get().life!, fee = test ? TRANSPORT.testFee : TRANSPORT.lessonFee; if (l.cash < fee) return toast('Not enough for the fee'); if (l.minute > 19 * 60) return toast('The circuit closes at 7 pm')
+  mut(x => { S.book(x, test ? 'Driving test fee' : 'Driving lesson', -fee); x.drill = { kind: 'drive', cls, test, bumps: 0, done: 0, targets: ['t0', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'] } }); place(...TRACK.start); live.ry = Math.PI / 2; live.yaw = -Math.PI / 2; live.drillT = 0; live.speed = 0; live.steer = 0; set({ modal: null, near: null, car: cls === 'car' ? 'small' : 'scooter' }); toast('Follow the yellow beams. Stop fully at the stop lines and in the bay')
+}
+export function crash() { const now = performance.now(); if (now - live.bumpAt < 900) return; live.bumpAt = now; sfx('bad'); if (get().life?.drill?.kind === 'drive') mut(l => { l.drill!.bumps = (l.drill!.bumps ?? 0) + 1 }) }
+function endDrive(score: number) {
+  const d = get().life!.drill!, k = d.cls!, ok = score >= TRANSPORT.testPass; mut(l => { l.drill = null; pass(l, 60); if (d.test) { if (ok) { l.licence[k] = true; S.say(l, `Got a ${k === 'car' ? 'car' : 'motorcycle'} licence`); l.queue.push({ kind: 'job', title: 'You can drive!', text: `Test passed with ${Math.round(score * 100)}%. Your ${k === 'car' ? 'car' : 'motorcycle'} licence arrives with a very serious photo.` }) } } else if (score > 0.3) l.licence.lessons[k]++ })
+  set({ car: null }); place(...TRACK.office); live.yaw = Math.PI; live.clock = get().life!.minute; sfx(ok ? 'party' : 'bad'); if (!d.test || !ok) toast(d.test ? `${Math.round(score * 100)}%. You need ${TRANSPORT.testPass * 100}% to pass` : score > 0.3 ? `Lesson done, ${Math.round(score * 100)}%` : 'Lesson stopped early'); void save()
+}
+export function buyRide(type: string, loan: boolean) { let ok = false; mut(l => { ok = M.buyVehicle(l, type, loan, R) }); if (ok) { sfx('party'); set({ modal: null }); toast(`The ${vehicleType(type).name} is yours`); void save() } }
+export function sellRide(id: string) { mut(l => M.sellVehicle(l, id)); set({ car: null }); sfx('coin') }
+export function renewRide(id: string) { let ok = false; mut(l => { ok = M.renewCoe(l, id) }); toast(ok ? 'COE renewed for ten years' : 'Not enough for the renewal') }
+export function serviceRide(id: string) { mut(l => { const v = l.vehicles.find(x => x.id === id)!; P.payOut(l, 'Vehicle servicing', M.serviceCost(v)); v.cond = 100 }); sfx('good') }
+export { CITY, TRACK }

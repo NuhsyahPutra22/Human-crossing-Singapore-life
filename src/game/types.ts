@@ -1,5 +1,6 @@
 import type { Diet, Qual } from '../config/content'
 import type { BranchId, Fit } from '../config/service'
+import type { PhaseId } from '../config/economy'
 import type { MealPlan } from '../config/family'
 import type { Plan } from './plan'
 import type { CourseId } from '../config/policy'
@@ -27,7 +28,12 @@ export interface LedgerRow { m: number; text: string; amt: number }
 export interface Milestone { kind: 'birthday' | 'stage' | 'psle' | 'secexam' | 'pathway' | 'graduate' | 'loss' | 'job' | 'final' | 'event' | 'notice' | 'enlist' | 'vocation' | 'ord' | 'ict' | 'ballot' | 'keys' | 'wedding' | 'birth' | 'adopt' | 'enrol' | 'family' | 'kidbday'; title: string; text: string; data?: string }
 export type Status = 'citizen' | 'pr' | 'foreign'
 export interface Service { phase: 'none' | 'letter' | 'serving' | 'done' | 'exempt'; fit: Fit | null; branch: BranchId; voc: string | null; left: number; total: number; rank: number; score: number; trained: boolean; off: boolean; leave: number; hurt: number; volunteer: boolean; cycles: number; nextIct: number; ict: boolean; fitTestAge: number; best: number; held: Employment | null }
-export interface Drill { kind: 'course' | 'nav'; targets: string[]; done: number }
+export interface Staff { id: string; given: string; wage: number; skill: number; mood: number; sex: Sex; look: Look }
+export interface Business { id: string; type: string; name: string; outlets: number; cash: number; stock: number; auto: boolean; supplier: string; deal: number; dealAt: number; price: number; ads: number; buzz: number; rating: number; reviews: { stars: number; text: string }[]; staff: Staff[]; books: { m: number; sales: number; goods: number; pay: number; rent: number; other: number; profit: number; served: number; lost: number }[]; opened: number; wait: number; boost: number; worked: boolean; size: number; red: number; year: number; closed: boolean }
+export interface Econ { phase: PhaseId; left: number; news: string; price: Record<string, number>; hist: Record<string, number[]>; coe: { car: number; bike: number } }
+export interface Vehicle { id: string; type: string; coeLeft: number; bought: number; paid: number; cond: number; loan: number; monthly: number }
+export interface Licence { theory: boolean; lessons: { car: number; bike: number }; car: boolean; bike: boolean }
+export interface Drill { cls?: 'car' | 'bike'; test?: boolean; bumps?: number; kind: 'course' | 'nav' | 'drive'; targets: string[]; done: number }
 export interface Heir { id: string; name: string }
 export interface Life {
   v: 1; seed: number; mode: Mode; name: string; background: Background; culture: Culture; diet: Diet; surname: string
@@ -40,9 +46,10 @@ export interface Life {
   queue: Milestone[]; log: { ageM: number; text: string }[]; seen: string[]
   community: number; happinessSum: number; happinessN: number; generation: number; ancestors: Ancestor[]; heirloom: string | null
   delivery: { targets: string[]; done: number } | null; weather: 'clear' | 'rain'; joinedEvent: boolean
+  biz: Business[]; econ: Econ; invest: Record<string, { units: number; cost: number }>; vehicles: Vehicle[]; licence: Licence; pass: boolean
   love: Love; wedding: Wedding | null; pregnancy: Pregnancy | null; trying: boolean; adoption: number | null; familyLeave: number; helper: boolean; meals: MealPlan; chores: Record<string, string>; along: boolean; support: number; selves: Record<string, any>; dated: string[]
   homes: Property[]; homeId: string; at: string; level: number; bto: Bto | null; btoTries: number
   status: Status; ns: Service; drill: Drill | null; cover: { health: boolean; life: boolean }; card: { limit: number; owed: number; full: boolean } | null; loan: { owed: number; monthly: number } | null; budget: number
   scene: string; pos: [number, number]
 }
-export interface Ancestor { name: string; born: number; died: number; ageY: number; worth: number; job: string; service?: string; homes?: string[]; quals: string[]; happiness: number; community: number; earned: number }
+export interface Ancestor { name: string; born: number; died: number; ageY: number; worth: number; job: string; service?: string; homes?: string[]; biz?: string[]; quals: string[]; happiness: number; community: number; earned: number }

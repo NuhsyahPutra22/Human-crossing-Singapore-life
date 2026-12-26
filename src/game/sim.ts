@@ -2,6 +2,8 @@
 import { FINANCE } from '../config/finance'
 import { SERVICE } from '../config/service'
 import { mustServeFirst, newService, serviceMonth } from './service'
+import { bizMonth, bizValue } from './company'
+import { econMonth, holdings, newEcon, newLicence, phase, transitCost, vehicleMonth, vehicleValue } from './wealth'
 import { newLove, loveMonth, partner } from './love'
 import { careDecay, familyEvent, familyMonth, freshSelf, householdCosts, householdDay, partnerPay } from './household'
 import { equity, homeJoy, propertyMonth } from './property'
@@ -41,7 +43,7 @@ export function newLife(o: NewLife, r: Rand, seed = 1): Life {
     job: null, retired: false, cash: o.mode === 'sandbox' ? 1e6 : 0, savings: 0, studyLoan: 0, cpf: { oa: 0, sa: 0, ma: 0, ra: 0 },
     house: { savings: B.savings, income: 0, expenses: B.expenses }, ytdIncome: 0, lifetimeEarnings: 0, lastIncome: 0, lastExpenses: 0,
     ledger: [], bag: { toy: 1 }, placed: [], year0: 2026, month: Math.floor(r() * 12), day: Math.floor(r() * 5), minute: 9 * 60, agePace: 3, ageAfterBirthday: 0,
-    queue: [], log: [], seen: [], community: 0, happinessSum: 0, happinessN: 0, generation: 1, ancestors: [], heirloom: null, delivery: null, weather: 'clear', joinedEvent: false, love: newLove(), wedding: null, pregnancy: null, trying: false, adoption: null, familyLeave: 0, helper: false, meals: 'mix', chores: {}, along: true, support: 0, selves: {}, dated: [], homes: [], homeId: 'family', at: '', level: 0, bto: null, btoTries: 0, status: o.status ?? 'citizen', ns: newService(), drill: null, cover: { health: false, life: false }, card: null, loan: null, budget: 0, scene: 'ward', pos: [0, 2.4],
+    queue: [], log: [], seen: [], community: 0, happinessSum: 0, happinessN: 0, generation: 1, ancestors: [], heirloom: null, delivery: null, weather: 'clear', joinedEvent: false, biz: [], econ: newEcon(), invest: {}, vehicles: [], licence: newLicence(), pass: false, love: newLove(), wedding: null, pregnancy: null, trying: false, adoption: null, familyLeave: 0, helper: false, meals: 'mix', chores: {}, along: true, support: 0, selves: {}, dated: [], homes: [], homeId: 'family', at: '', level: 0, bto: null, btoTries: 0, status: o.status ?? 'citizen', ns: newService(), drill: null, cover: { health: false, life: false }, card: null, loan: null, budget: 0, scene: 'ward', pos: [0, 2.4],
   }
   l.house.income = householdIncome(l)
   l.queue.push({ kind: 'notice', title: `Welcome, ${fullName(l)}`, text: `Born ${MONTHS[l.month % 12]} ${calYear(l)}, ${(2.6 + r() * 1.2).toFixed(1)} kg. ${people.some(p => p.rel === 'father') ? 'Mum and Dad are' : 'Mum is'} waiting to hold you. Crawl over and say hello, then head home.` })
@@ -61,7 +63,7 @@ export function incomeTax(annual: number) {
   for (const [to, rate] of POLICY.tax.brackets) { const slice = Math.min(left, to - prev); if (slice <= 0) break; tax += slice * rate; left -= slice; prev = to }
   return Math.round(tax)
 }
-export const netWorth = (l: Life) => liquidWorth(l) + l.homes.reduce((s, h) => s + equity(h), 0)
+export const netWorth = (l: Life) => liquidWorth(l) + holdings(l) + l.biz.reduce((s, b) => s + bizValue(b), 0) + l.vehicles.reduce((s, v) => s + vehicleValue(l, v) - v.loan, 0) + l.homes.reduce((s, h) => s + equity(h), 0)
 export const liquidWorth = (l: Life) => l.cash + l.savings + l.cpf.oa + l.cpf.sa + l.cpf.ma + l.cpf.ra - l.studyLoan - (l.card?.owed ?? 0) - (l.loan?.owed ?? 0) + l.placed.reduce((s, p) => s + (GOODS.find(g => g.id === p.item)?.price ?? 0) * 0.4, 0)
 export function salary(l: Life, j = l.job) {
   if (!j) return 0
@@ -71,8 +73,8 @@ export function salary(l: Life, j = l.job) {
 export function monthlyCosts(l: Life) {
   if (years(l.me.ageM) < 21 || l.mode === 'sandbox') return 0
   const c = POLICY.livingCosts, soft = l.mode === 'cozy' ? 0.6 : 1
-  if (l.homeId !== 'family') return Math.round((c.ownHome + c.phone + c.transport) * soft)
-  return Math.round(((l.people.some(p => p.alive && ['mother', 'father', 'grandmother', 'grandfather'].includes(p.rel)) ? c.sharedHome : c.soleOccupier) + c.phone + c.transport) * soft)
+  if (l.homeId !== 'family') return Math.round((c.ownHome + c.phone + transitCost(l)) * soft)
+  return Math.round(((l.people.some(p => p.alive && ['mother', 'father', 'grandmother', 'grandfather'].includes(p.rel)) ? c.sharedHome : c.soleOccupier) + c.phone + transitCost(l)) * soft)
 }
 function settleMonth(l: Life, payFactor: number) {
   const age = years(l.me.ageM), before = l.cash
@@ -170,7 +172,9 @@ export function finishShift(l: Life, score: number) {
 const mortality = (y: number, from: number, end: number) => y < from ? 0 : y >= end ? 1 : ((y - from) / (end - from)) ** 2 * 0.06
 export function advanceMonth(l: Life, r: Rand, o: { ageing: boolean; payFactor: number; auto: boolean }) {
   l.month++
+  econMonth(l, r)
   settleMonth(l, o.payFactor)
+  bizMonth(l, r, o.auto); vehicleMonth(l, r)
   propertyMonth(l, r, o.auto)
   l.happinessSum += happiness(l); l.happinessN++
   for (const p of l.people) p.bond = clamp(p.bond - (p.line === 'family' ? 0.15 : 0.35), p.line === 'family' ? 25 : 5)
@@ -178,7 +182,7 @@ export function advanceMonth(l: Life, r: Rand, o: { ageing: boolean; payFactor: 
   if (!o.ageing) return
   const me = l.me; me.ageM++
   if (l.job && l.job.months % 12 === 0) l.job.leave = FINANCE.annualLeave
-  if (l.job && !l.job.partTime && l.mode !== 'cozy' && l.mode !== 'sandbox' && l.job.months > 12 && r() < FINANCE.retrenchChance) { const out = salary(l) * FINANCE.severanceMonths; book(l, 'Retrenchment payment', out); l.job = null; say(l, 'Retrenched'); l.queue.push({ kind: 'notice', title: 'Your role was cut', text: `The company is restructuring and has let your team go. You receive $${out.toLocaleString()}. It is not a judgement on you, and Job Kaki has openings today.` }) }
+  if (l.job && !l.job.partTime && l.mode !== 'cozy' && l.mode !== 'sandbox' && l.job.months > 12 && r() < FINANCE.retrenchChance * phase(l).layoffs) { const out = salary(l) * FINANCE.severanceMonths; book(l, 'Retrenchment payment', out); l.job = null; say(l, 'Retrenched'); l.queue.push({ kind: 'notice', title: 'Your role was cut', text: `The company is restructuring and has let your team go. You receive $${out.toLocaleString()}. It is not a judgement on you, and Job Kaki has openings today.` }) }
   for (const p of l.people) if (p.alive) p.ageM++
   const y = years(me.ageM), birthday = me.ageM % 12 === 0, E = POLICY.education
   if (l.school.monthsLeft > 0 && --l.school.monthsLeft === 0) {
@@ -238,7 +242,7 @@ export function endDay(l: Life, r: Rand) {
   if (l.job && l.job.perf <= 3 && l.mode !== 'cozy') { l.queue.push({ kind: 'job', title: 'You were let go', text: 'Too many missed shifts. The Jobs app has other openings, and people here believe in fresh starts.' }); say(l, 'Lost a job'); l.job = null }
   if (l.ns.phase === 'serving' && weekday && !l.ns.trained && !l.ns.off) l.ns.score = clamp(l.ns.score - 8)
   if (l.ns.ict) l.ns.ict = false
-  l.dated = []; householdDay(l)
+  l.dated = []; householdDay(l); for (const b of l.biz) b.worked = false; if (l.vehicles.length) l.needs.energy = clamp(l.needs.energy + 6)
   const n = Math.max(1, l.agePace)
   for (let i = 0; i < n; i++) { advanceMonth(l, r, { ageing: l.agePace > 0, payFactor: missed ? 0.5 : 1, auto: false }); if (blocked(l)) break }
   l.day++; l.minute = 7 * 60; s.attendedToday = false; s.homework = false; if (l.job) { l.job.workedToday = false; l.job.off = false } l.ns.trained = false; l.ns.off = false; l.drill = null
@@ -289,7 +293,7 @@ export function applyFx(l: Life, fx: Record<string, number | undefined>) {
 // ---------- legacy ----------
 export function succeed(l: Life, heirId: string, r: Rand): Life {
   const heir = l.people.find(p => p.id === heirId)!, n: Life = structuredClone(l), y = years(l.me.ageM), estate = Math.max(0, liquidWorth(l)) + (l.cover.life ? FINANCE.life.payout : 0)
-  n.ancestors.push({ name: fullName(l), born: calYear(l) - y, died: calYear(l), ageY: y, worth: Math.round(estate + l.homes.reduce((s, h) => s + (h.rented ? 0 : h.value), 0)), homes: l.homes.filter(h => !h.rented).map(h => h.name), job: l.job ? JOBS.find(j => j.id === l.job!.id)!.name : l.retired ? 'Retired' : 'Community member', quals: l.school.quals, happiness: Math.round(l.happinessSum / Math.max(1, l.happinessN)), community: Math.round(l.community), earned: Math.round(l.lifetimeEarnings) })
+  n.ancestors.push({ name: fullName(l), born: calYear(l) - y, died: calYear(l), ageY: y, worth: Math.round(estate + l.homes.reduce((s, h) => s + (h.rented ? 0 : h.value), 0)), homes: l.homes.filter(h => !h.rented).map(h => h.name), biz: l.biz.filter(b => !b.closed).map(b => b.name), job: l.job ? JOBS.find(j => j.id === l.job!.id)!.name : l.retired ? 'Retired' : 'Community member', quals: l.school.quals, happiness: Math.round(l.happinessSum / Math.max(1, l.happinessN)), community: Math.round(l.community), earned: Math.round(l.lifetimeEarnings) })
   const me = n.people.find(p => p.id === heir.id)!, hy = years(me.ageM)
   n.people = n.people.filter(p => p.id !== heir.id && (p.line === 'family' || p.rel === 'neighbour'))
   n.people.push({ ...n.me, alive: false })
@@ -303,7 +307,7 @@ export function succeed(l: Life, heirId: string, r: Rand): Life {
   if (HOUSING.loanClearedOnDeath) for (const h of n.homes) { h.loan = 0; h.monthly = 0 }
   n.homes = n.homes.filter(h => !h.rented); n.bto = null; n.btoTries = 0; if (!n.homes.some(h => h.id === n.homeId)) n.homeId = 'family'; n.level = 0; n.at = ''
   n.cover = { health: false, life: false }; n.card = null; n.loan = null; n.drill = null
-  const self = freshSelf(n, n.me, r); n.love = self.love; for (const p of n.people) p.hh = p.alive && !!p.hh && (!!heir.hh || p.ageM < 252); n.wedding = null; n.pregnancy = null; n.trying = false; n.adoption = null; n.familyLeave = 0; n.helper = false; n.chores = {}; n.dated = []; n.support = 0; delete n.selves[heir.id]; delete n.selves[l.me.id]
+  const self = freshSelf(n, n.me, r); n.love = self.love; n.licence = self.licence; for (const p of n.people) p.hh = p.alive && !!p.hh && (!!heir.hh || p.ageM < 252); n.wedding = null; n.pregnancy = null; n.trying = false; n.adoption = null; n.familyLeave = 0; n.helper = false; n.chores = {}; n.dated = []; n.support = 0; delete n.selves[heir.id]; delete n.selves[l.me.id]
   n.job = null; n.retired = false; n.studyLoan = 0; n.savings = Math.round(estate); n.cash = Math.round(Math.min(500, estate)); n.savings -= n.cash
   n.cpf = { oa: 0, sa: 0, ma: 0, ra: 0 }; if (hy >= 25) { n.job = self.job; n.cpf.oa = (hy - 24) * 2600; n.cpf.sa = (hy - 24) * 900; n.cpf.ma = (hy - 24) * 1000 }
   Object.assign(n, { ytdIncome: 0, lifetimeEarnings: 0, community: 0, happinessSum: 0, happinessN: 0, ledger: [], seen: [], log: [], queue: [], delivery: null, scene: 'home', pos: [0, 1.5], heirloom: l.heirloom ?? 'Jade-green enamel mug' })
@@ -311,7 +315,7 @@ export function succeed(l: Life, heirId: string, r: Rand): Life {
   n.needs = { hunger: 80, energy: 90, hygiene: 90, fun: 70, stress: 15, health: 92 }; n.skills = { knowledge: Math.min(60, hy * 2), fitness: 25, social: 25, creativity: 20, cooking: 10 }
   n.ledger.push({ m: n.month, text: `Inherited from ${l.me.given}`, amt: Math.round(estate) })
   say(n, `Inherited ${l.me.given}’s home, savings and the family ${n.heirloom?.toLowerCase()}`)
-  n.queue.push({ kind: 'notice', title: `You are now ${me.given}`, text: `Generation ${n.generation}, age ${hy}. You inherit $${Math.round(estate).toLocaleString()}, the family flat with everything in it, ${n.homes.length ? `${n.homes.map(h => h.name).join(' and ')} free of any mortgage, ` : ''}and the ${n.heirloom?.toLowerCase()} that has been on the shelf for as long as anyone remembers.` })
+  n.queue.push({ kind: 'notice', title: `You are now ${me.given}`, text: `Generation ${n.generation}, age ${hy}. You inherit $${Math.round(estate).toLocaleString()}, the family flat with everything in it, ${n.homes.length ? `${n.homes.map(h => h.name).join(' and ')} free of any mortgage, ` : ''}${n.biz.length ? `${n.biz.map(b => b.name).join(' and ')}, ` : ''}and the ${n.heirloom?.toLowerCase()} that has been on the shelf for as long as anyone remembers.` })
   return n
 }
 export { heirsOf }

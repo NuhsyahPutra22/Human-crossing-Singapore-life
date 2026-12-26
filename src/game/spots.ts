@@ -9,11 +9,17 @@ import { sizeOf } from './plan'
 import { myHome } from './property'
 import { fussy, jabDue } from './household'
 import { campDay, inBasic, mustServeFirst, todaysTraining } from './service'
-import { babyJab, checkup, climb, enterHome, goHome, homeThing, leaveHome, deliver, go, mut, rest, startHomework, startLesson, startMini, sickBay, startShift, startTraining, toast, useGame } from './store'
+import { CITY, TRACK } from '../world/city'
+import { active } from './company'
+import { bizType } from '../config/business'
+import { enterBiz, workBiz, babyJab, checkup, climb, enterHome, goHome, homeThing, leaveHome, deliver, go, mut, rest, startHomework, startLesson, startMini, sickBay, startShift, startTraining, toast, useGame } from './store'
 import { sfx } from './audio'
 export interface Spot { id: string; scene: string; x: number; z: number; r?: number; label: (l: Life) => string | null; run: (l: Life) => void }
 const open = (m: any) => useGame.setState({ modal: m }), age = (l: Life) => S.years(l.me.ageM)
-export const PLACE_IN: Record<string, Record<string, [number, number]>> = { town: PLACES, camp: CAMP }
+export const PLACE_IN: Record<string, Record<string, [number, number]>> = { town: PLACES, camp: CAMP, city: CITY, track: TRACK }
+const COLORS = ['#ff6b57', '#1f8f86', '#5a57c9', '#e0a800']
+/** Businesses with a shopfront in the estate, in unit order. */
+export const shopfronts = (l: Life) => active(l).filter(b => bizType(b.type).kind !== 'home').slice(0, 4).map((b, i) => ({ id: b.id, name: b.name, color: COLORS[i] }))
 const at = (id: string, label: Spot['label'], run: Spot['run'], r?: number, key = id): Spot => ({ id, scene: 'town', x: PLACES[key][0], z: PLACES[key][1], r, label, run })
 const inn = (scene: string, id: string, x: number, z: number, label: Spot['label'], run: Spot['run'], r?: number): Spot => ({ id: scene + ':' + id, scene, x, z, r, label, run })
 export const schoolOpen = (l: Life) => !S.isWeekend(l) && l.minute >= 6.5 * 60 && l.minute < 14 * 60
@@ -57,7 +63,12 @@ export const SPOTS: Spot[] = [
   at('bench', () => 'Sit and rest', () => { mut(l => { l.needs.stress = Math.max(0, l.needs.stress - 12); l.needs.energy = Math.min(100, l.needs.energy + 8); l.minute = Math.min(1430, l.minute + 20) }); toast('Otters. Three of them') }), at('bus', () => 'Take the bus', () => open({ t: 'bus' })),
   ...Object.keys(STALLS).map((id, i) => at('stall' + i, () => STALLS[id].name, () => open({ t: 'stall', id }), 1.7)),
   at('hawkerjob', l => workHere(l, 'hawkerjob') ? 'Start your shift' : jobAt(l, 'hawkerjob') ? 'Shift done for today' : null, l => workHere(l, 'hawkerjob') && shiftRun(l)),
-  ...([['safety', 'Rintis Safety Post', 'Police, rescue and service crews work here'], ['site', 'Upgrading works', 'Hard hats only. See Job Kaki to join the crew'], ['taxi', 'Taxi stand', 'Drivers wait here for passengers']] as const).map(([id, name, note]) => at(id, l => workHere(l, id) ? 'Start your shift' : name, l => workHere(l, id) ? shiftRun(l) : toast(jobAt(l, id) ? 'Shift done for today' : note), 2)),
+  ...([['safety', 'Rintis Safety Post', 'Police, rescue and service crews work here'], ['site', 'Upgrading works', 'Hard hats only. See Job Kaki to join the crew'], ['taxi', 'Take a taxi', 'taxi']] as const).map(([id, name, note]) => at(id, l => workHere(l, id) ? 'Start your shift' : name, l => workHere(l, id) ? shiftRun(l) : id === 'taxi' ? open({ t: 'taxi' }) : toast(jobAt(l, id) ? 'Shift done for today' : note), 2)),
+  at('mrt', () => 'Take the MRT', () => open({ t: 'mrt' }), 2.4), ...[0, 1, 2, 3].map(i => at('unit' + i, l => shopfronts(l)[i] ? `Enter ${shopfronts(l)[i].name}` : 'Shop to let', l => shopfronts(l)[i] ? enterBiz(shopfronts(l)[i].id) : open({ t: 'phone', app: 'biz' }), 1.7)),
+  ...['bizfood', 'bizshop', 'bizoffice'].flatMap(sc => [inn(sc, 'exit', 0, 4.5, () => 'Leave', l => go('town', PLACES['unit' + Math.max(0, shopfronts(l).findIndex(x => x.id === l.at))])), inn(sc, 'work', sc === 'bizshop' ? 3.6 : 0, sc === 'bizshop' ? -0.8 : sc === 'bizfood' ? -1.4 : 0.6, l => l.biz.find(b => b.id === l.at)?.worked ? 'Your work here is done today' : 'Work a shift', l => l.at && l.biz.some(b => b.id === l.at) && workBiz(l.at), 1.7), inn(sc, 'books', -4.8, 2.6, () => 'Check the books', l => open({ t: 'phone', app: 'biz:' + l.at }), 1.6)]),
+  // Marina Quay and the driving circuit
+  ...([['mrt', () => open({ t: 'mrt' }), 'Take the MRT'], ['showroom', () => open({ t: 'phone', app: 'jalan:Showroom' }), 'Browse vehicles'], ['exchange', () => open({ t: 'phone', app: 'invest' }), 'Marina Exchange'], ['bizhub', () => open({ t: 'phone', app: 'biz' }), 'Towkay Hub'], ['view', () => { mut(l => { l.needs.fun = Math.min(100, l.needs.fun + 14); l.needs.stress = Math.max(0, l.needs.stress - 16); l.minute = Math.min(1430, l.minute + 30) }); toast('The whole bay turns gold for a minute') }, 'Take in the view'], ['cart', () => open({ t: 'stall', id: 'kopi' }), 'Kopi Cart'], ['taxi', () => open({ t: 'taxi' }), 'Take a taxi']] as [string, () => void, string][]).map(([id, run, name]): Spot => ({ id: 'city:' + id, scene: 'city', x: CITY[id][0], z: CITY[id][1], r: 2.2, label: () => name, run })),
+  { id: 'track:mrt', scene: 'track', x: TRACK.mrt[0], z: TRACK.mrt[1], r: 2.2, label: l => l.drill ? null : 'Take the MRT', run: () => open({ t: 'mrt' }) }, { id: 'track:office', scene: 'track', x: TRACK.office[0], z: TRACK.office[1], r: 2.4, label: l => l.drill ? null : 'Driving school', run: () => open({ t: 'phone', app: 'jalan:Licence' }) },
   // Pulau Rintis training island
   { id: 'camp:gate', scene: 'camp', x: CAMP.gate[0], z: CAMP.gate[1], r: 2.2, label: l => campExit(l) ? 'Take the ferry home' : 'Ferry jetty', run: l => campExit(l) ? goHome() : toast(l.ns.trained ? 'Book-out is on Friday after training' : 'Finish today’s training first') },
   { id: 'camp:board', scene: 'camp', x: CAMP.board[0], z: CAMP.board[1], r: 2.4, label: l => l.drill ? null : l.ns.trained ? 'Training done for today' : `Start: ${todaysTraining(l).name}`, run: () => startTraining() },
@@ -100,6 +111,9 @@ export function suggest(l: Life): { text: string; nav?: string } | null {
     if (campExit(l)) return { text: 'Training done. The ferry home is at the jetty', nav: 'gate' }
     return { text: N.hygiene < 50 ? 'Shower and rest in your bunk' : inBasic(l) ? 'Chat with your bunkmates, then lights out' : 'Free evening. Lights out when you are ready', nav: 'bunk' }
   }
+  if (l.drill?.kind === 'drive') return { text: 'Follow the yellow beams' }
+  if (l.scene === 'track') return { text: 'Lessons and tests start at the driving school', nav: 'office' }
+  if (l.scene === 'city') return { text: 'Vehicles, investments and business services are all here' }
   if (l.scene === 'wedding') return { text: l.wedding ? 'Walk up the aisle to say your vows' : 'Enjoy the party, then head out' }
   if (fussy(l)) return { text: `${fussy(l)!.given} is crying. Go home and see what is wrong`, nav: homeNav(l) }
   if (l.pregnancy?.due) return { text: 'A pregnancy check-up is due at the polyclinic', nav: 'clinic' }
@@ -111,9 +125,10 @@ export function suggest(l: Life): { text: string; nav?: string } | null {
   if (shiftDue(l) && l.minute < 18 * 60) { const j = JOBS.find(x => x.id === l.job!.id)!; return { text: `You have a shift: ${j.at.toLowerCase()}`, nav: j.nav } }
   if (N.hygiene < 25) return { text: 'Time for a shower at home', nav: homeNav(l) }
   if (l.me.ageM < 12) return l.me.ageM >= 9 && !l.seen.includes('steps') ? { text: 'Crawl to the blocks and try to walk' } : { text: 'Play, nap, then sleep to grow' }
+  const shop = active(l).find(b => !b.worked && !b.wait); if (shop && !l.job && l.minute < 18 * 60) return { text: `${shop.name} could use you today`, nav: shopfronts(l).some(x => x.id === shop.id) ? 'unit' + shopfronts(l).findIndex(x => x.id === shop.id) : undefined }
   if (S.eventNow(l) && !l.joinedEvent) return { text: `${S.eventNow(l)!.name} is on at the plaza`, nav: 'plaza' }
   if (l.school.homework && y >= 6) return { text: 'Homework is waiting on your desk', nav: homeNav(l) }
-  if (y >= 17 && !l.job && !mustServeFirst(l) && !l.retired && stage === 'none' && y < 65) return { text: 'Open the phone to find a job or a course' }
+  if (y >= 17 && !l.job && !active(l).length && !mustServeFirst(l) && !l.retired && stage === 'none' && y < 65) return { text: 'Open the phone to find a job or a course' }
   if (N.fun < 45) return { text: 'You could use some fun. Try the playground or pond', nav: y < 14 ? 'playground' : 'pond' }
   return { text: 'Free time. Explore, chat, or sleep to move on' }
 }

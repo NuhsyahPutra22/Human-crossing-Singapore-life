@@ -18,6 +18,8 @@ npm run build:single   # one portable HTML file in dist-single/
 - `src/game/plan.ts`, `src/game/property.ts`: floor plans and home ownership. `src/world/house.ts` turns a plan into 3D. `src/ui/Builder.tsx` is the designer.
 - `src/config/family.ts`: relationship rules (adults only), weddings, babies, adoption, chores and family events.
 - `src/game/love.ts`, `src/game/household.ts`: relationships, children, and switching between household members. `src/ui/Family.tsx` is the Kin app.
+- `src/config/business.ts`, `economy.ts`, `transport.ts`: 16 business types, the simulated economy and assets, vehicles, COE and fares.
+- `src/game/company.ts`, `src/game/wealth.ts`: trading, staff, investments, licences and vehicles. `src/world/city.ts` holds Marina Quay and the driving circuit.
 - `src/config/finance.ts`: insurance, card, loan and hospital figures.
 - `src/config/roadmap.ts`: what the in-game "Coming next" app lists as not built.
 - `src/game/`: simulation (`sim.ts`, `family.ts`), actions (`store.ts`), interactions (`spots.ts`), saves (`save.ts`).
@@ -25,9 +27,9 @@ npm run build:single   # one portable HTML file in dist-single/
 - `src/ui/`: HUD, phone, mini-games, cards and title screens.
 
 ## Built
-Phases 1 to 5, plus a first version of inheritance from Phase 7. Characters have voices (`src/game/voice.ts`): the browser's speech engine when it has one, a synthesised murmur when it does not.
+Phases 1 to 6, plus a first version of inheritance from Phase 7. Characters have voices (`src/game/voice.ts`): the browser's speech engine when it has one, a synthesised murmur when it does not.
 
 ## Not built
-Entrepreneur career, businesses, investments, vehicles, extra districts, multiplayer, Supabase cloud saves.
+Written wills, extra districts, multiplayer, Supabase cloud saves.
 
 All money is virtual. The rules are simplified for play and are not financial advice.

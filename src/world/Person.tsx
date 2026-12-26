@@ -11,7 +11,7 @@ const shadowMat = new THREE.MeshBasicMaterial({ color: '#1c2440', transparent: t
 const mixHair = (hex: string, y: number) => { const t = Math.max(0, Math.min(1, (y - 48) / 24)); return '#' + new THREE.Color(hex).lerp(new THREE.Color('#eef0f2'), t).getHexString() }
 export interface Motion { speed: number }
 /** One low-poly person, drawn from age and look. Height, proportions, hair colour and posture all follow age. */
-export function Person({ look, ageM, motion, riding, wave }: { look: Look; ageM: number; motion: RefObject<Motion>; riding?: boolean; wave?: boolean }) {
+export function Person({ look, ageM, motion, riding, wave }: { look: Look; ageM: number; motion: RefObject<Motion>; riding?: boolean | 'moto'; wave?: boolean }) {
   const y = Math.floor(ageM / 12), H = heightAt(ageM / 12), crawl = ageM < 13, old = y > 70
   const head = H * (y < 2 ? 0.2 : y < 8 ? 0.165 : y < 14 ? 0.142 : 0.128), leg = (H - head * 2) * 0.46, tor = (H - head * 2) * 0.56, wid = H * (y < 3 ? 0.16 : 0.125)
   const la = useRef<THREE.Group>(null), ra = useRef<THREE.Group>(null), ll = useRef<THREE.Group>(null), rl = useRef<THREE.Group>(null), body = useRef<THREE.Group>(null)
@@ -50,6 +50,6 @@ export function Person({ look, ageM, motion, riding, wave }: { look: Look; ageM:
       </group>
       {y > 78 && <mesh geometry={G.box} material={mat('#8a6248')} position={[wid * 1.5, 0.42, 0.2]} scale={[0.04, 0.84, 0.04]} />}
     </group></group>
-    {riding && <group>{[-0.55, 0.55].map(z => <mesh key={z} geometry={G.ring} material={ink} position={[0, 0.36, z]} rotation-y={Math.PI / 2} scale={0.33} />)}<mesh geometry={G.box} material={mat('#19b5b0')} position={[0, 0.6, 0]} scale={[0.07, 0.07, 1]} /><mesh geometry={G.box} material={mat('#19b5b0')} position={[0, 0.95, 0.5]} scale={[0.6, 0.06, 0.06]} /><mesh geometry={G.box} material={mat('#19b5b0')} position={[0, 0.66, 0.52]} scale={[0.06, 0.64, 0.06]} /></group>}
+    {riding === true && <group>{[-0.55, 0.55].map(z => <mesh key={z} geometry={G.ring} material={ink} position={[0, 0.36, z]} rotation-y={Math.PI / 2} scale={0.33} />)}<mesh geometry={G.box} material={mat('#19b5b0')} position={[0, 0.6, 0]} scale={[0.07, 0.07, 1]} /><mesh geometry={G.box} material={mat('#19b5b0')} position={[0, 0.95, 0.5]} scale={[0.6, 0.06, 0.06]} /><mesh geometry={G.box} material={mat('#19b5b0')} position={[0, 0.66, 0.52]} scale={[0.06, 0.64, 0.06]} /></group>}
   </group>
 }

@@ -1,11 +1,12 @@
 import { Kit, type Built } from './kit'
 import { EVENTS, STALLS } from '../config/content'
 import { seeded } from '../game/rng'
+import { station } from './city'
 export const HALF = 60
 export const PLACES: Record<string, [number, number]> = {
   home: [-34, -25.6], lift215: [-47.5, 0], preschool: [10, -38.6], playground: [-29, -9], plaza: [-8, 5], garden: [-33.2, 12.4], shop: [32, -6.2], club: [44, -26.4],
   pond: [42.4, 2], fitness: [36, 11], bench: [50, 11], bus: [12, 15.6], school: [-34, 37.6], campus: [4, 38.6], clinic: [28, 39.6], hub: [48, 38.6],
-  stall0: [-5.6, -18.3], stall1: [-0.8, -18.3], stall2: [4, -18.3], stall3: [8.8, -18.3], stall4: [13.6, -18.3], hawkerjob: [17.4, -17], safety: [20, -25.6], condo: [46, -43.8], bukit: [55, 15.8], site: [-46.6, -9.5], taxi: [22, 15.6],
+  stall0: [-5.6, -18.3], stall1: [-0.8, -18.3], stall2: [4, -18.3], stall3: [8.8, -18.3], stall4: [13.6, -18.3], hawkerjob: [17.4, -17], safety: [20, -25.6], condo: [46, -43.8], bukit: [55, 15.8], site: [-46.6, -9.5], taxi: [22, 15.6], mrt: [-24, 9.2], unit0: [13.2, 9.4], unit1: [17.7, 9.4], unit2: [22.2, 9.4], unit3: [26.7, 9.4],
 }
 const PASTEL = ['#ff9d8a', '#ffd76e', '#8fd3f0', '#a9dd9c', '#f5b6d2']
 function hdb(k: Kit, w: number, floors: number, num: string, accent: string, accent2: string) {
@@ -41,7 +42,7 @@ export function civic(k: Kit, w: number, d: number, h: number, wall: string, roo
   k.box(0, 0, d / 2 + 0.05, 2.8, 2.5, 0.12, '#7fb6d6'); k.box(0, 2.6, d / 2 + 1.1, 4.4, 0.2, 2.4, roof); for (const s of [-1.9, 1.9]) k.cyl(s, 0, d / 2 + 2, 0.12, 2.6, '#ffffff', { seg: 6 })
   k.sign(name, 0, 3.4, d / 2 + 1.35, Math.min(w - 1, name.length * 0.46 + 1.4), 1.05, bg)
 }
-export function buildTown(eventIndex: number): Built {
+export function buildTown(eventIndex: number, shops: { name: string; color: string }[] = []): Built {
   const k = new Kit(), r = seeded(214)
   k.box(0, -0.5, 0, 220, 0.5, 220, '#93d06f')
   const path = (x: number, z: number, w: number, d: number, c = '#f0e2cf') => k.box(x, 0, z, w, 0.06, d, c)
@@ -85,15 +86,18 @@ export function buildTown(eventIndex: number): Built {
   path(31, -34, 3, 20); path(38, -43.6, 18, 2.8)
   k.at(46, -49.6, 0, () => { const F = 12, fh = 2.7; k.box(0, 0, 0, 15, 3.4, 8, '#dfe7ee', { solid: true }); k.box(0, 0.1, 4.05, 3, 2.6, 0.12, '#7fb6d6'); k.sign('Tembusu Heights', 0, 3, 4.12, 6.4, 0.8, '#2b4c5e'); k.block(0, 0, 15, 8, 3.4, 3.4 + F * fh, true); for (let f = 0; f < F; f++) { const y = 3.4 + f * fh; k.box(0, y, 0, 13.6 - (f % 2) * 0.8, fh, 7, '#f7fafb'); for (const x of [-4.6, 0, 4.6]) { k.box(x, y + 0.5, 3.55, 3.2, 1.7, 0.06, '#cdeaf5', { glow: true }); k.box(x, y, 4, 3.6, 0.85, 0.9, f % 2 ? '#9fd0c8' : '#ffffff'); k.box(x, y + 0.5, -3.55, 2.4, 1.6, 0.06, '#ffe2a0', { glow: true }) } } k.box(0, 3.4 + F * fh, 0, 14.4, 0.5, 8, '#2b4c5e') })
   for (const s of [-1, 1]) k.box(55 + s * 1.9, 0, 14.4, 0.7, 2.6, 0.7, '#d9694a', { solid: true }); k.box(55, 2.6, 14.4, 5, 0.4, 0.9, '#ffffff'); k.sign('Bukit Rintis', 55, 3.6, 14.5, 4.4, 0.9, '#d9694a'); k.sign('Bukit Rintis', 55, 3.6, 14.4, 4.4, 0.9, '#d9694a', '#ffffff', Math.PI)
+  // shophouse units for the player's businesses, and the MRT station
+  station(k, -24, 13.2, 'Rintis', Math.PI); path(20, 10.2, 20, 2.6); path(29.6, 3, 2.4, 16)
+  for (let i = 0; i < 4; i++) { const x = 13.2 + i * 4.5, s = shops[i], wall = ['#ffd9cc', '#fff0b8', '#cfeeea', '#e3dbf7'][i]; k.box(x, 0, 4.6, 4.4, 5.6, 6, wall, { solid: true }); k.box(x, 0.1, 7.62, 3.6, 2.5, 0.08, s ? '#ffeec2' : '#96a2b1', { glow: !!s }); if (!s) for (let y = 0; y < 5; y++) k.box(x, 0.3 + y * 0.46, 7.68, 3.6, 0.06, 0.04, '#7a8494'); else { k.box(x - 1.2, 0, 8.2, 0.7, 0.8, 0.5, s.color); k.ball(x - 1.2, 1, 8.2, 0.32, '#5bb45c') } k.box(x, 2.75, 8.2, 4.3, 0.1, 1.3, s?.color ?? '#b9c3cf', { rot: [0.22, 0, 0] }); k.sign(s?.name ?? 'Shop to let', x, 3.35, 7.66, 4, 0.75, s?.color ?? '#7a8494'); for (const q of [-1.1, 1.1]) { k.box(x + q, 4, 7.62, 1, 1.1, 0.06, '#ffe2a0', { glow: true }); for (const e of [-0.62, 0.62]) k.box(x + q + e, 3.95, 7.66, 0.24, 1.2, 0.06, ['#1f8f86', '#d9694a', '#3f6fb0', '#8a6df0'][i]) } k.box(x, 5.6, 4.6, 4.5, 0.3, 6.3, '#d9694a') }
   // bus stop
   k.box(12, 0, 16.6, 6, 0.1, 2, '#c9ced8'); for (const x of [9.4, 14.6]) k.box(x, 0, 17.4, 0.16, 2.7, 0.16, '#4d5668', { solid: true }); k.box(12, 2.7, 16.8, 6.4, 0.18, 2.4, '#ffd23f'); k.box(12, 0.5, 17.3, 3.4, 0.1, 0.5, '#e2574c'); k.box(12, 0.5, 17.6, 5.2, 1.8, 0.06, '#bfe0ee'); k.block(12, 17.5, 5.4, 0.5); k.cyl(16, 0, 16.2, 0.07, 3, '#4d5668', { seg: 6 }); k.sign('Bus 214', 16, 2.7, 16.3, 1.6, 0.8, '#1d3f94'); k.sign('Bus 214', 16, 2.7, 16.1, 1.6, 0.8, '#1d3f94', '#ffffff', Math.PI)
   // park, pond, fitness corner, garden
   k.cyl(51, -0.02, 1, 8, 0.1, '#e8d6b4', { seg: 26 }); k.cyl(51, 0.02, 1, 7, 0.1, '#4fb8dc', { seg: 26 }); k.block(51, 1, 12, 9.4); k.block(51, 1, 8, 13); for (let i = 0; i < 6; i++) { const a = i * 1.1; k.cyl(51 + Math.cos(a) * 4.6, 0.12, 1 + Math.sin(a) * 4.6, 0.6, 0.04, '#63bb62', { seg: 9 }); if (i % 2) k.ball(51 + Math.cos(a) * 4.6, 0.28, 1 + Math.sin(a) * 4.6, 0.2, '#ff9ec4', [1, 0.8, 1], 0) }
   k.box(43.6, 0.05, 2, 3.4, 0.14, 1.8, '#c98d5a'); k.box(36, 0, 12, 8, 0.08, 4.6, '#7ea6e0'); for (const x of [33.4, 35.2]) k.cyl(x, 0, 13, 0.08, 2.4, '#e2574c', { seg: 6 }); k.box(34.3, 2.35, 13, 1.9, 0.09, 0.09, '#e2574c'); k.cyl(38.4, 0.5, 12.6, 0.12, 1, '#5a6172'); k.box(38.4, 0.5, 12.6, 1.8, 0.12, 0.5, '#ffd23f', { solid: true })
   for (let i = 0; i < 6; i++) { const x = -43 + (i % 3) * 3.6, z = 10.4 + Math.floor(i / 3) * 3.4 + 1.6; k.box(x, 0, z, 2.8, 0.35, 1.5, '#9b6b47', { solid: true }); for (let j = 0; j < 6; j++) k.ball(x - 1 + j * 0.4, 0.5, z + (j % 2 ? 0.3 : -0.3), 0.2, ['#63bb62', '#ee6c5a', '#8acb5a', '#ffd23f'][(i + j) % 4], [1, 1.2, 1], 0) } k.sign('Rintis community garden', -39.4, 1.2, 9.4, 5, 0.8, '#7b5236'); k.box(-39.4, 0, 9.3, 0.12, 1, 0.1, '#7b5236')
-  bench(k, 50, 12.4); bench(k, -20, -3); bench(k, -1, 9.6); bench(k, -15, 9.6); bench(k, 24, 3)
+  bench(k, 50, 12.4); bench(k, -20, -3); bench(k, -1, 9.6); bench(k, -15, 9.6); 
   for (const [x, z] of [[-18, 14], [2, 14], [26, 14], [44, 14], [-42, 17], [-18, -21], [22, -21], [38, -4], [-24, 33], [16, 33], [38, 33], [-46, 33]]) lamp(k, x, z)
-  const spots: [number, number, number, number][] = [[-20, 13, 1.5, 1], [22, 12, 1.4, 1], [59, 9, 1.2, 1], [57, -9, 1.3, 1], [42, -9, 1.1, 0], [-18, -14, 1.3, 1], [-40, -16, 1.1, 0], [-42, -4, 1.1, 0], [-21, 2, 1, 0], [22, -2, 1.1, 0], [-10, -36, 1.4, 1], [-9, -50, 1.5, 1], [32, -44, 1.4, 1], [57, -24, 1.3, 1], [-50, 24, 0, 0], [-56, 34, 1.4, 1], [-13, 34, 1.3, 1], [-11, 46, 1.4, 1], [18, 44, 1.2, 1], [38, 45, 1.2, 0], [58, 34, 1.2, 1], [6, 6, 1.2, 2], [18, 6, 1.3, 2], [2, 0, 1.1, 2], [47, -7, 1.2, 2], [58, 4, 1.2, 2], [-57, -28, 1.3, 1], [-24, 15, 1.1, 2], [-48, 15, 1.1, 2]]
+  const spots: [number, number, number, number][] = [[59, 9, 1.2, 1], [57, -9, 1.3, 1], [42, -9, 1.1, 0], [-18, -14, 1.3, 1], [-40, -16, 1.1, 0], [-42, -4, 1.1, 0], [-21, 2, 1, 0], [-10, -36, 1.4, 1], [-9, -50, 1.5, 1], [32, -44, 1.4, 1], [57, -24, 1.3, 1], [-50, 24, 0, 0], [-56, 34, 1.4, 1], [-13, 34, 1.3, 1], [-11, 46, 1.4, 1], [18, 44, 1.2, 1], [38, 45, 1.2, 0], [58, 34, 1.2, 1], [6, 6, 1.2, 2], [2, 0, 1.1, 2], [47, -7, 1.2, 2], [58, 4, 1.2, 2], [-57, -28, 1.3, 1], [-48, 15, 1.1, 2]]
   for (const [x, z, s, t] of spots) if (s) tree(k, x, z, s, t)
   for (let i = 0; i < 46; i++) { const x = r() * 114 - 57, z = r() * 72 - 52; if (Math.abs(z - 24) < 9 || k.colliders.some(c => Math.abs(x - c.x) < c.w / 2 + 1.4 && Math.abs(z - c.z) < c.d / 2 + 1.4) || Math.hypot(x + 30, z + 9) < 10 || (x > -11 && x < 19 && z > -25 && z < 13)) continue; k.ball(x, 0.2, z, 0.34, ['#4aa657', '#ff9ec4', '#ffd23f', '#5bb45c', '#ff8f7a'][i % 5], [1.2, 0.9, 1.2], 0) }
   // seasonal decorations on the plaza

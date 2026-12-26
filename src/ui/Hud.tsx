@@ -9,6 +9,8 @@ import { Icon, money } from './bits'
 import { DrillPanel } from './Duty'
 import { fussy } from '../game/household'
 import { babySound } from '../game/voice'
+import { getIn, getOut } from '../game/store'
+import { vehicleType } from '../config/transport'
 export const NEEDS = [['hunger', 'food', 'Food', '#ff8a3d'], ['energy', 'energy', 'Energy', '#e0a800'], ['hygiene', 'hygiene', 'Clean', '#2f9fe0'], ['fun', 'fun', 'Fun', '#e0558f'], ['stress', 'calm', 'Calm', '#7a62e0'], ['health', 'health', 'Health', '#e2493a']] as const
 export function act() { const s = useGame.getState(), l = s.life; if (!l || busy() || !s.near) return; if (s.near.id.startsWith('npc:')) return useGame.setState({ modal: { t: 'talk', id: s.near.id.slice(4) } }); activeSpots(l).find(x => x.id === s.near!.id)?.run(l) }
 export function useControls() {
@@ -34,9 +36,11 @@ export function usePointer() {
 }
 const Round = ({ n, label, onClick, big }: { n: string; label: string; onClick: () => void; big?: boolean }) => <button aria-label={label} title={label} onClick={onClick} className={`grid place-items-center rounded-full bg-white text-blue shadow-[0_4px_0_#0d1f4a55] active:translate-y-[2px] ${big ? 'w-14 h-14' : 'w-12 h-12'}`}><Icon n={n} s={big ? 28 : 23} /></button>
 const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches
+function Speedo() { const [v, set] = useState(0); useEffect(() => { const t = setInterval(() => set(Math.round(Math.abs(live.speed) * 3.6)), 150); return () => clearInterval(t) }, []); return <div className="bg-white rounded-[18px] px-4 py-1.5 text-center"><b className="head text-[26px] tabular-nums">{v}</b> <span className="text-[14px]">km/h</span></div> }
 export function Hud({ stick }: { stick: ReturnType<typeof usePointer>['stick'] }) {
   const s = useGame(), l = s.life!, tip = suggest(l), h = Math.floor(l.minute / 60), mm = String(Math.floor(l.minute % 60 / 5) * 5).padStart(2, '0'), [arrange, setArrange] = useState(false)
   const open = (m: any) => useGame.setState({ modal: m }), y = years(l.me.ageM)
+  const kmh = s.car ? <div className={`absolute left-3 ${coarse ? 'bottom-[168px]' : 'bottom-4'}`}><Speedo /></div> : null
   const cry = fussy(l), atHome = ['home', 'own', 'lot'].includes(l.scene); useEffect(() => { if (!cry || !atHome) return; babySound('cry'); const t = setInterval(() => { if (!busy()) babySound('cry') }, 14000); return () => clearInterval(t) }, [cry?.id, atHome])
   useEffect(() => { decorating.on = arrange }, [arrange]); useEffect(() => { setArrange(false) }, [l.scene])
   return <div className="absolute inset-0 z-10 pointer-events-none [&_button]:pointer-events-auto p-2.5 pt-[calc(10px+env(safe-area-inset-top))] pb-[calc(12px+env(safe-area-inset-bottom))]">
@@ -54,11 +58,11 @@ export function Hud({ stick }: { stick: ReturnType<typeof usePointer>['stick'] }
     <div className="absolute left-1/2 -translate-x-1/2 top-[38%] flex flex-col items-center gap-2 w-[88%] max-w-sm" aria-live="polite">{s.toasts.map(t => <div key={t.id} className="pop bg-ink text-white rounded-full px-4 py-2 text-[15px] font-bold text-center">{t.text}</div>)}</div>
     {s.deco ? <div className="absolute bottom-4 inset-x-3 flex flex-wrap justify-center gap-2"><p className="w-full text-center"><span className="bg-white rounded-full px-3 py-1 text-[14px] font-bold">Tap the floor to move it</span></p><button className="btn pale" onClick={() => useGame.setState({ deco: { ...s.deco!, rot: (s.deco!.rot + 1) % 4 } })}>Turn</button><button className="btn blue" onClick={storeDeco}>{s.deco.from ? 'Put away' : 'Cancel'}</button><button className="btn" disabled={!decoValid(s.deco, homeSpace(l)!)} onClick={placeDeco}>Place here</button></div> : <>
       <div className="absolute right-3 bottom-[calc(14px+env(safe-area-inset-bottom))] flex flex-col items-end gap-3">
-        <div className="flex gap-2.5"><Round n="cam" label="Switch camera" onClick={() => useGame.setState({ cam: s.cam === 'iso' ? 'third' : 'iso' })} /><Round n="bag" label="Open bag" onClick={() => open({ t: 'bag' })} /><Round n="phone" label="Open phone" big onClick={() => open({ t: 'phone' })} /></div>
+        {s.car && !l.drill && <button className="btn pale sm" onClick={() => open({ t: 'drive' })}>Drive somewhere else</button>}<div className="flex gap-2.5">{!l.drill && (s.car ? <Round n="x" label="Park" onClick={getOut} /> : l.vehicles.some(v => l.licence[vehicleType(v.type).cls] || l.mode === 'sandbox') && ['town', 'lot', 'city'].includes(l.scene) && <Round n="car" label="Get in your vehicle" onClick={() => getIn(l.vehicles.find(v => l.licence[vehicleType(v.type).cls] || l.mode === 'sandbox')!.type)} />)}<Round n="cam" label="Switch camera" onClick={() => useGame.setState({ cam: s.cam === 'iso' ? 'third' : 'iso' })} /><Round n="bag" label="Open bag" onClick={() => open({ t: 'bag' })} /><Round n="phone" label="Open phone" big onClick={() => open({ t: 'phone' })} /></div>
         {!!homeSpace(l)?.placed.length && <button className="btn pale sm" aria-pressed={arrange} onClick={() => setArrange(!arrange)}>{arrange ? 'Tap a piece to move it' : 'Rearrange'}</button>}
         {s.near ? <button className="btn max-w-[230px] min-h-[54px] !text-[18px]" onClick={act}>{s.near.label}{!coarse && <span className="ml-2 opacity-60 text-[14px]">E</span>}</button> : <div className="h-[54px]" />}
       </div>
-      {!coarse && <p className="absolute left-3 bottom-3 bg-white/90 rounded-full px-3 py-1 text-[13px] font-bold">WASD to walk, drag to look, E to use</p>}
+      {!l.drill && kmh}{!coarse && !s.car && <p className="absolute left-3 bottom-3 bg-white/90 rounded-full px-3 py-1 text-[13px] font-bold">WASD to walk, drag to look, E to use</p>}
       {coarse && !stick && <div className="absolute left-7 bottom-10 w-[104px] h-[104px] rounded-full border-4 border-white/60 grid place-items-center"><div className="w-11 h-11 rounded-full bg-white/60" /></div>}
       {stick && <div className="absolute w-[104px] h-[104px] rounded-full border-4 border-white/80 bg-white/15" style={{ left: stick.x - 52, top: stick.y - 52 }}><div className="absolute w-12 h-12 rounded-full bg-white" style={{ left: 24 + stick.dx * 40, top: 24 + stick.dy * 40 }} /></div>}
     </>}

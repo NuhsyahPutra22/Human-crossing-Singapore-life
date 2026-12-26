@@ -4,6 +4,7 @@ import type { Life, Property } from './types'
 import { book, salary, say, years } from './sim'
 import { costOf, joyOf, startPlan, type Plan } from './plan'
 import { partner } from './love'
+import { phase } from './wealth'
 import { clamp, pick, range, seeded, uid, type Rand } from './rng'
 export const factor = (l: Life) => R.modeCost[l.mode]
 export const parentsAlive = (l: Life) => l.people.some(p => p.alive && ['mother', 'father'].includes(p.rel))
@@ -86,11 +87,11 @@ export function startWorks(l: Life, id: string, draft: Plan, cid: string) {
 }
 /** Loan, rent, upkeep and value for one month. Runs inside the monthly settlement. */
 export function propertyMonth(l: Life, r: Rand, auto: boolean) {
-  const f = factor(l), free = sandbox(l)
+  const f = factor(l), free = sandbox(l), g = R.growth * phase(l).homes
   for (const h of l.homes) {
     const t = homeType(h.type), here = l.homeId === h.id
     if (h.rented) { if (!free) book(l, 'Rent', -h.rentCost); continue }
-    h.value *= (1 + R.growth) ** (1 / 12); if (h.mop > 0 && here) h.mop--
+    h.value *= (1 + g) ** (1 / 12); if (h.mop > 0 && here) h.mop--
     if (h.loan > 0) { h.loan *= 1 + h.rate / 12; let pay = Math.min(h.loan, h.monthly); h.loan -= pay; const oa = Math.min(l.cpf.oa, pay); l.cpf.oa -= oa; pay -= oa; if (pay > 0.5) book(l, 'Mortgage payment', -pay); if (h.loan < 1) { h.loan = 0; h.monthly = 0; say(l, `Paid off ${h.name}`); l.queue.push({ kind: 'job', title: 'Mortgage free', text: `The last payment on ${h.name} has gone through. It is entirely yours.` }) } }
     if (!free) { book(l, 'Home maintenance', -Math.round(t.upkeep * f)); if (l.month % 12 === 0) book(l, 'Property tax', -Math.round(h.value * (h.tenant ? R.tax.letRate : R.tax.ownRate))) }
     if (h.tenant) { book(l, 'Rental income', h.tenant); l.ytdIncome += h.tenant }
