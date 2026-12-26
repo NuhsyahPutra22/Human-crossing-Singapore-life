@@ -11,12 +11,14 @@ import { fussy, jabDue } from './household'
 import { campDay, inBasic, mustServeFirst, todaysTraining } from './service'
 import { CITY, TRACK } from '../world/city'
 import { active, sitesOf } from './company'
+import { currentTask, type Task } from './guide'
 import { DISTRICTS } from '../config/districts'
 import { tip } from './market'
 import { doAct, mazeBell } from './store'
 import { bizType } from '../config/business'
 import { enterBiz, workBiz, babyJab, checkup, climb, enterHome, goHome, homeThing, leaveHome, deliver, go, mut, rest, startHomework, startLesson, startMini, sickBay, startShift, startTraining, toast, useGame } from './store'
 import { sfx } from './audio'
+import { track } from './fun'
 import { endTrip, snap, strokeCat, visitGrove } from './store'
 import { TRIPS, tripOf } from '../config/travel'
 export interface Spot { id: string; scene: string; x: number; z: number; r?: number; label: (l: Life) => string | null; run: (l: Life) => void }
@@ -57,7 +59,7 @@ export const SPOTS: Spot[] = [
   inn('home', 'table', -4.6, 3.1, l => age(l) >= 1 && l.minute >= 17 * 60 && l.minute < 21 * 60 && l.needs.hunger < 90 ? 'Family dinner' : age(l) < 1 ? 'Cry for milk' : 'Dinner is from 5 to 9 pm', l => age(l) < 1 ? rest('milk') : l.minute >= 17 * 60 && l.minute < 21 * 60 && l.needs.hunger < 90 ? rest('meal') : toast('Dinner is served from 5 to 9 pm')),
   inn('home', 'shower', 6.3, 4.1, l => age(l) < 4 ? 'Bath time' : 'Shower', () => rest('shower')),
   inn('home', 'desk', 6, 0.9, l => age(l) < 6 ? null : S.isStudent(l) ? (l.school.homework ? 'Do homework' : 'Homework is done') : 'Read a while', l => { if (S.isStudent(l)) return l.school.homework ? startHomework() : toast('No homework until your next lesson'); mut(x => { x.skills.knowledge = Math.min(100, x.skills.knowledge + 1); x.needs.stress = Math.max(0, x.needs.stress - 6); x.minute = Math.min(1430, x.minute + 60) }); toast('A quiet hour with a book') }),
-  inn('home', 'toys', 1.8, 3.4, l => age(l) >= 9 ? null : l.me.ageM >= 9 && !l.seen.includes('steps') ? 'Try to stand up and walk' : 'Play with blocks', l => { if (l.me.ageM >= 9 && !l.seen.includes('steps')) return startMini({ kind: 'timing', title: 'First steps', hint: 'Tap when the marker is in the green', ctx: 'steps', rounds: 3, cta: 'Step' }); mut(x => { x.needs.fun = Math.min(100, x.needs.fun + 14); x.skills.creativity = Math.min(100, x.skills.creativity + 1); x.minute = Math.min(1430, x.minute + 25) }); sfx('good'); toast('The tower is taller than you are') }, 1.2),
+  inn('home', 'toys', 1.8, 3.4, l => age(l) >= 9 ? null : l.me.ageM >= 9 && !l.seen.includes('steps') ? 'Try to stand up and walk' : 'Play with blocks', l => { if (l.me.ageM >= 9 && !l.seen.includes('steps')) return startMini({ kind: 'timing', title: 'First steps', hint: 'Tap when the marker is in the green', ctx: 'steps', rounds: 3, cta: 'Step' }); mut(x => { track(x, 'fun'); x.needs.fun = Math.min(100, x.needs.fun + 14); x.skills.creativity = Math.min(100, x.skills.creativity + 1); x.minute = Math.min(1430, x.minute + 25) }); sfx('good'); toast('The tower is taller than you are') }, 1.2),
   // town
   at('home', () => 'Take the lift home', () => go('home')), at('lift215', l => byLift(l, 'lift215') ? 'Take the lift to your flat' : 'Read the notice board', l => byLift(l, 'lift215') ? enterHome(byLift(l, 'lift215')!.id) : toast(S.eventNow(l) ? `${S.eventNow(l)!.name} at the plaza today` : 'Lost: one tabby cat, answers to Kopi')),
   at('condo', l => byLift(l, 'condo') ? 'Go up to your condo' : 'Tembusu Heights', l => byLift(l, 'condo') ? enterHome(byLift(l, 'condo')!.id) : toast('Residents only. Units are listed in the Rumah app')), at('bukit', l => byLift(l, 'bukit') ? 'Walk to your house' : 'Bukit Rintis', l => byLift(l, 'bukit') ? enterHome(byLift(l, 'bukit')!.id) : toast('Quiet lanes of landed homes. Plots are listed in the Rumah app'), 2),
@@ -110,13 +112,28 @@ export function activeSpots(l: Life): Spot[] {
   if (l.delivery && l.scene === 'town') { const k = l.delivery.targets[l.delivery.done]; if (k) a.unshift({ id: 'parcel', scene: 'town', x: PLACES[k][0], z: PLACES[k][1], r: 2.4, label: () => 'Hand over the parcel', run: deliver }) }
   return a
 }
-/** One gentle suggestion for what to do next, with a place to walk to. */
-export function suggest(l: Life): { text: string; nav?: string } | null {
+/** Rooms that count as being inside a place, and what the same furniture is called in a home you own. */
+const INSIDE: Record<string, string[]> = { home: ['home', 'own', 'lot'], school: ['classroom'], preschool: ['preschool'], campus: ['campus'], ward: ['ward'] }, OWN: Record<string, string> = { stove: 'kitchen', shower: 'bath', door: 'exit' }
+/** Where the yellow beam stands for a target. Points at the way out, or the MRT, when the target is somewhere else. */
+export function beamAt(l: Life, key: string): { pos: [number, number]; final: boolean } | null {
+  const [place, thing] = key.split('>'), spots = activeSpots(l), at = (s?: Spot, final = true) => s ? { pos: [s.x, s.z] as [number, number], final } : null
+  if (thing && INSIDE[place]?.includes(l.scene)) { const own = OWN[thing] ?? thing; return at(spots.find(s => s.id === `${l.scene}:${thing}`) ?? spots.find(s => s.id.replace(/\d+$/, '') === 'own:' + own)) }
+  const town = thing && place === 'home' ? homeNav(l) : place, p = PLACE_IN[l.scene]?.[town]; if (p) return { pos: p, final: true }
+  if (!(town in PLACES)) return null
+  return at(spots.find(s => s.id === 'home:door' || s.id === 'own:exit' || s.id === l.scene + ':exit' && l.scene !== 'trip') ?? spots.find(s => s.id === l.scene + ':mrt'), false)
+}
+export interface Tip { text: string; nav?: string; task?: Task; idle?: boolean }
+/** What to do next, with a place to walk to: anything pressing first, then the guided task, then a gentle idea. */
+export function suggest(l: Life): Tip | null {
+  const t = pressing(l); if (t) return t
+  const task = currentTask(l); if (task) return { text: task.text, nav: task.nav, task }
+  const i = idea(l); return i && { ...i, idle: true }
+}
+function pressing(l: Life): Tip | null {
   const N = l.needs, y = age(l), stage = l.school.stage
   if (l.homes.some(h => !h.rented && !h.tenant && h.plan.levels[0].items.length) && l.homeId === 'family' && l.needs.hunger > 40 && l.ns.phase !== 'serving') return { text: 'Your new home is waiting. Move in with the Rumah app' }
   if (l.scene === 'trip' && l.trip) { const i = tripOf(l.trip.id).spots.findIndex((_, n) => !l.trip!.found.includes('p' + n)); return i < 0 ? { text: 'Every photo taken! The way home is by the sign' } : { text: `Photo spots found: ${l.trip.found.length} of 5`, nav: 'p' + i } }
-  if (l.scene === 'ward') return { text: 'Crawl to the doorway to go home' }
-  if (['classroom', 'preschool', 'campus'].includes(l.scene) && l.school.stage !== 'none' && !l.school.attendedToday) return { text: 'Walk to the yellow desk to start class' }
+  if (['classroom', 'preschool', 'campus'].includes(l.scene) && l.school.stage !== 'none' && !l.school.attendedToday) return { text: 'Walk to the yellow desk to start class', nav: `${l.scene === 'classroom' ? 'school' : l.scene}>desk` }
   if (l.delivery) return { text: `Deliver parcel ${l.delivery.done + 1} of ${l.delivery.targets.length}` }
   if (l.scene === 'camp' || l.scene === 'bunk') {
     if (l.drill) return { text: l.drill.kind === 'course' ? 'Run through every yellow beam' : 'Match your heading to the compass bearing' }
@@ -135,15 +152,20 @@ export function suggest(l: Life): { text: string; nav?: string } | null {
   if (l.pregnancy?.due) return { text: 'A pregnancy check-up is due at the polyclinic', nav: 'clinic' }
   if (jabDue(l) && l.minute < 18 * 60) return { text: `${jabDue(l)!.given} is due for a vaccination`, nav: 'clinic' }
   if (l.ns.phase === 'letter' && !l.ns.fit) return { text: 'Go for your service medical at the polyclinic', nav: 'clinic' }
-  if (l.minute > 21.5 * 60 || N.energy < 15) return { text: 'You are tired. Head home to bed', nav: homeNav(l) }
-  if (N.hunger < 32) return y < 8 ? { text: 'You are hungry. Head to the kitchen at home', nav: homeNav(l) } : { text: 'You are hungry. Try the hawker centre', nav: 'stall2' }
-  if (stage !== 'none' && !l.school.attendedToday && !S.isWeekend(l)) { if (stage === 'preschool' && schoolOpen(l)) return { text: 'Preschool is on, under Block 216', nav: 'preschool' }; if (['primary', 'secondary'].includes(stage) && schoolOpen(l)) return { text: 'School is on until 2 pm, across the road', nav: 'school' }; if (higher(l) && l.minute < 19 * 60) return { text: 'You have class at Lakeside Campus', nav: 'campus' } }
+  if (l.minute > 21.5 * 60 || N.energy < 15) return { text: 'You are tired. Head home to bed', nav: 'home>bed' }
+  if (N.hunger < 32) return y < 8 ? { text: 'You are hungry. Head to the kitchen at home', nav: 'home>stove' } : { text: 'You are hungry. Try the hawker centre', nav: 'stall2' }
+  if (stage !== 'none' && !l.school.attendedToday && !S.isWeekend(l)) { if (stage === 'preschool' && schoolOpen(l)) return { text: 'Preschool is on, under Block 216', nav: 'preschool>desk' }; if (['primary', 'secondary'].includes(stage) && schoolOpen(l)) return { text: 'School is on until 2 pm, across the road', nav: 'school>desk' }; if (higher(l) && l.minute < 19 * 60) return { text: 'You have class at Lakeside Campus', nav: 'campus>desk' } }
   if (shiftDue(l) && l.minute < 18 * 60) { const j = JOBS.find(x => x.id === l.job!.id)!; return { text: `You have a shift: ${j.at.toLowerCase()}`, nav: j.nav } }
-  if (N.hygiene < 25) return { text: 'Time for a shower at home', nav: homeNav(l) }
-  if (l.me.ageM < 12) return l.me.ageM >= 9 && !l.seen.includes('steps') ? { text: 'Crawl to the blocks and try to walk' } : { text: 'Play, nap, then sleep to grow' }
+  if (N.hygiene < 25) return { text: 'Time for a shower at home', nav: 'home>shower' }
+  return null
+}
+function idea(l: Life): Tip | null {
+  const N = l.needs, y = age(l), stage = l.school.stage
+  if (l.scene === 'ward') return { text: 'Crawl to the doorway to go home', nav: 'ward>exit' }
+  if (l.me.ageM < 12) return l.me.ageM >= 9 && !l.seen.includes('steps') ? { text: 'Crawl to the blocks and try to walk', nav: 'home>toys' } : { text: 'Play, nap, then sleep to grow' }
   const shop = active(l).find(b => !b.worked && !b.wait); if (shop && !l.job && l.minute < 18 * 60) return { text: `${shop.name} could use you today`, nav: shopfronts(l).some(x => x.id === shop.id) ? 'unit' + shopfronts(l).findIndex(x => x.id === shop.id) : undefined }
   if (S.eventNow(l) && !l.joinedEvent) return { text: `${S.eventNow(l)!.name} is on at the plaza`, nav: 'plaza' }
-  if (l.school.homework && y >= 6) return { text: 'Homework is waiting on your desk', nav: homeNav(l) }
+  if (l.school.homework && y >= 6) return { text: 'Homework is waiting on your desk', nav: 'home>desk' }
   if (y >= 17 && !l.job && !active(l).length && !mustServeFirst(l) && !l.retired && stage === 'none' && y < 65) return { text: 'Open the phone to find a job or a course' }
   if (l.retired && !l.will && y >= 55) return { text: 'Write a will and plan ahead in the Legacy app' }
   if (N.fun < 45) return { text: 'You could use some fun. Try the playground or pond', nav: y < 14 ? 'playground' : 'pond' }

@@ -11,6 +11,7 @@ import { HOUSING } from '../config/housing'
 import { POLICY, type CourseId } from '../config/policy'
 import { HEIRLOOMS, LEGACY } from '../config/legacy'
 import { newFun, rollDay } from './fun'
+import { newGuide } from './guide'
 import { checkBucket, checkFeats, epitaph, heirloomToLeave, passDown, settle } from './legacy'
 import { EVENTS, GOODS, JOBS, LIFE_EVENTS, type Diet, type Job, type Qual } from '../config/content'
 import type { Background, Culture, Life, Look, Milestone, Mode, Person, Sex, Status } from './types'
@@ -47,10 +48,10 @@ export function newLife(o: NewLife, r: Rand, seed = 1): Life {
     house: { savings: B.savings, income: 0, expenses: B.expenses }, ytdIncome: 0, lifetimeEarnings: 0, lastIncome: 0, lastExpenses: 0,
     ledger: [], bag: { toy: 1 }, placed: [], year0: 2026, month: Math.floor(r() * 12), day: Math.floor(r() * 5), minute: 9 * 60, agePace: 3, ageAfterBirthday: 0,
     queue: [], log: [], seen: [], community: 0, happinessSum: 0, happinessN: 0, generation: 1, ancestors: [], heirloom: null, delivery: null, weather: 'clear', joinedEvent: false, biz: [], econ: newEcon(), invest: {}, vehicles: [], licence: newLicence(), pass: false, love: newLove(), wedding: null, pregnancy: null, trying: false, adoption: null, familyLeave: 0, helper: false, meals: 'mix', chores: {}, along: true, support: 0, selves: {}, dated: [], homes: [], homeId: 'family', at: '', level: 0, bto: null, btoTries: 0, status: o.status ?? 'citizen', ns: newService(), drill: null, cover: { health: false, life: false }, card: null, loan: null, budget: 0, scene: 'ward', pos: [0, 2.4],
-    will: null, payFrom: POLICY.cpf.payoutAge, downsize: null, bucket: [], album: [], trip: null, feats: [], heirlooms: [], fun: newFun(), goods: {}, bought: {}, marketRep: 0, marketDay: -1, visited: [], door: null,
+    will: null, payFrom: POLICY.cpf.payoutAge, downsize: null, bucket: [], album: [], trip: null, feats: [], heirlooms: [], fun: newFun(), guide: newGuide(), goods: {}, bought: {}, marketRep: 0, marketDay: -1, visited: [], door: null,
   }
   l.house.income = householdIncome(l); rollDay(l)
-  l.queue.push({ kind: 'notice', title: `Welcome, ${fullName(l)}`, text: `Born ${MONTHS[l.month % 12]} ${calYear(l)}, ${(2.6 + r() * 1.2).toFixed(1)} kg. ${people.some(p => p.rel === 'father') ? 'Mum and Dad are' : 'Mum is'} waiting to hold you. Crawl over and say hello, then head home.` })
+  l.queue.push({ kind: 'notice', title: `Welcome, ${fullName(l)}`, text: `Born ${MONTHS[l.month % 12]} ${calYear(l)}, ${(2.6 + r() * 1.2).toFixed(1)} kg. ${people.some(p => p.rel === 'father') ? 'Mum and Dad are' : 'Mum is'} waiting to hold you. The yellow card at the top left always shows your next task, and the yellow beam shows where to go.` })
   say(l, 'Born in the estate polyclinic’s maternity ward')
   return l
 }

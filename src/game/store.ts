@@ -28,6 +28,7 @@ import { TOPS } from './family'
 import { arrival, cellPos, doorOf, itemPos, sceneOf, standBy } from '../world/house'
 import { live } from './live'
 import { earn, track, unlock } from './fun'
+import { checkGuide } from './guide'
 import { checkBucket, checkFeats, distantCousin, signWill, topUp } from './legacy'
 import { FUN, UNLOCKS } from '../config/fun'
 import { LEGACY, SILVER } from '../config/legacy'
@@ -54,7 +55,7 @@ let tid = 0
 const chatted = new Map<string, number>()
 
 export function toast(text: string) { const id = ++tid; set(s => ({ toasts: [...s.toasts.filter(t => t.text !== text).slice(-1), { id, text }] })); setTimeout(() => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) })), 3400) }
-export function mut(f: (l: Life) => void) { const l = get().life; if (!l) return; const n = structuredClone(l); f(n); const news = n.fun.news; n.fun.news = []; set({ life: n }); if (news.length) { sfx('party'); news.forEach((t, i) => setTimeout(() => toast(t), i * 500)) } }
+export function mut(f: (l: Life) => void) { const l = get().life; if (!l) return; const n = structuredClone(l); f(n); checkGuide(n); const news = n.fun.news; n.fun.news = []; set({ life: n }); if (news.length) { sfx('party'); news.forEach((t, i) => setTimeout(() => toast(t), i * 500)) } }
 const pass = (l: Life, min: number, ctx: Ctx = 'active') => addClock(l, min, ctx)
 export const busy = () => { const s = get(); return !!(s.modal || s.mini || s.deco || s.builder || s.life?.queue.length) }
 
@@ -88,7 +89,7 @@ const roomOwner = (l: Life): { placed: Placed[] } => l.scene === 'home' ? l : l.
 export function placeDeco() { const d = get().deco; if (!d) return; mut(l => { if (!d.from) l.bag[d.item]--; const p: Placed = { id: d.from ?? uid(R), item: d.item, x: d.x, z: d.z, rot: d.rot, lv: l.scene === 'home' ? 0 : l.level }, at = roomOwner(l); at.placed = at.placed.filter(q => q.id !== p.id).concat(p); if (!d.from) bump(l, 'fun', GOODS.find(g => g.id === d.item)?.joy ?? 3) }); sfx('good'); set({ deco: null }) }
 export function storeDeco() { const d = get().deco; if (!d) return; if (d.from) mut(l => { const at = roomOwner(l); at.placed = at.placed.filter(p => p.id !== d.from); l.bag[d.item] = (l.bag[d.item] ?? 0) + 1 }); set({ deco: null }) }
 const wake = () => { const l = get().life!, camp = l.ns.phase === 'serving' && campDay(l); if (!camp && P.myHome(l)) { enterHome(l.homeId, true); return get().life! } mut(x => { x.scene = camp ? 'bunk' : 'home'; x.level = 0 }); camp ? place(-1.4, 2.5) : place(4.7, -2.2); set({ inHouse: false }); return get().life! }
-export function sleep() { set({ car: null }); mut(l => S.endDay(l, R)); const l = wake(); live.yaw = 0; live.clock = l.minute; set(s => ({ modal: null, near: null, riding: false, fade: s.fade + 1 })); void save(); sfx('good') }
+export function sleep() { set({ car: null }); mut(l => { S.endDay(l, R); track(l, 'sleep') }); const l = wake(); live.yaw = 0; live.clock = l.minute; set(s => ({ modal: null, near: null, riding: false, fade: s.fade + 1 })); void save(); sfx('good') }
 export function skip(months: number) { mut(l => { S.skipTo(l, l.me.ageM + months, R) }); wake(); live.yaw = 0; live.clock = 7 * 60; set(s => ({ modal: null, near: null, riding: false, fade: s.fade + 1 })); void save(); sfx('good') }
 export function rest(what: 'shower' | 'tv' | 'nap' | 'milk' | 'meal') {
   if (what === 'milk' && get().life!.me.ageM < 36) babySound('cry')
@@ -98,7 +99,7 @@ export function rest(what: 'shower' | 'tv' | 'nap' | 'milk' | 'meal') {
     if (what === 'nap') { bump(l, 'energy', 35); pass(l, 90, 'rest') }
     if (what === 'milk') { bump(l, 'hunger', 70); bump(l, 'fun', 6); l.people.forEach(p => { if (['mother', 'father', 'grandmother', 'grandfather'].includes(p.rel)) p.bond = clamp(p.bond + 3) }); pass(l, 15, 'rest') }
     if (what === 'meal') { bump(l, 'hunger', 65); bump(l, 'stress', -4); l.people.forEach(p => { if (p.line === 'family' && p.alive) p.bond = clamp(p.bond + 2) }); pass(l, 35, 'rest') }
-    track(l, 'rest')
+    track(l, 'rest'); track(l, what)
   }); sfx('good'); toast({ shower: 'Fresh and clean', tv: 'One more episode', nap: 'A good nap', milk: 'Warm milk and a cuddle', meal: 'Dinner together at the round table' }[what])
 }
 
@@ -118,7 +119,7 @@ export function deliver() { let fin = false; mut(l => { if (!l.delivery) return;
 export function finishMini(score: number) {
   const m = get().mini!; set({ mini: null }); sfx(score >= 0.5 ? 'good' : 'bad'); const pct = Math.round(score * 100), [ctx, arg, arg2] = m.ctx.split(':'); let extra = ''
   mut(l => {
-    const sk = l.skills; track(l, 'mini'); if (score >= 0.8) track(l, 'ace'); if (['fishing', 'garden', 'perform', 'volunteer', 'fitness', 'swing'].includes(ctx)) track(l, ctx)
+    const sk = l.skills; track(l, 'mini'); if (score >= 0.8) track(l, 'ace'); if (['fishing', 'garden', 'perform', 'volunteer', 'fitness', 'swing', 'homework'].includes(ctx)) track(l, ctx); if (ctx === 'lesson') track(l, 'class:' + l.school.stage)
     switch (ctx) {
       case 'market': { const x = K.sell(l, arg, stallPrices, score); extra = x.n ? `Sold ${x.n} for $${x.total.toFixed(2)}` : 'Nobody bit today. Try kinder prices'; lastSale = x; pass(l, 120, 'rest'); break }
       case 'act': { const a = districtOf(arg)!.acts.find(q => q.id === arg2)!; track(l, 'outing'); bump(l, 'fun', a.fun * (0.6 + score * 0.6)); bump(l, 'stress', -a.calm); sk[a.skill] = clamp(sk[a.skill] + 1.5 + score * 2); for (const p of l.people) if (p.alive && p.hh && l.along) p.bond = clamp(p.bond + 1.5); extra = score >= 0.4 ? a.done : 'Tricky! It gets easier with practice'; pass(l, 60, 'rest'); break }

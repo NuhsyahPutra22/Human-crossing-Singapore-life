@@ -21,7 +21,7 @@ import { whereIs } from './schedule'
 import { live } from '../game/live'
 import { bounced, didJump, isOutdoor, walked, crash, busy, hitCheckpoint, mut, sleep, toast, useGame } from '../game/store'
 import { decayNeeds, years } from '../game/sim'
-import { PLACE_IN, activeSpots, suggest } from '../game/spots'
+import { beamAt, activeSpots, suggest } from '../game/spots'
 import type { Life, Person } from '../game/types'
 import { cut, textTexture } from './Scenery'
 import { sfx } from '../game/audio'
@@ -123,8 +123,10 @@ export function Npcs({ grid, scene }: { grid: Uint8Array | null; scene: string }
 export function Markers() {
   const near = useGame(s => s.near), nav = useGame(s => s.nav), l = useGame(s => s.life!), a = useRef<THREE.Mesh>(null), b = useRef<THREE.Mesh>(null)
   const spot = near && !near.id.startsWith('npc') ? activeSpots(l).find(s => s.id === near.id) : undefined
-  const key = l.drill ? (l.drill.kind !== 'nav' ? l.drill.targets[l.drill.done] : null) : l.delivery ? l.delivery.targets[l.delivery.done] : nav ?? suggest(l)?.nav, to = key ? PLACE_IN[l.scene]?.[key] ?? null : null
-  useFrame(({ clock }) => { const t = clock.elapsedTime; if (a.current) { a.current.position.y = 1.9 + Math.sin(t * 4) * 0.12; a.current.rotation.y = t * 2 } if (b.current) { (b.current.material as THREE.MeshBasicMaterial).opacity = 0.34 + Math.sin(t * 3) * 0.1; if (to && nav && Math.hypot(live.x - to[0], live.z - to[1]) < 2.5) useGame.setState({ nav: null }) } })
+  const key = l.drill ? (l.drill.kind !== 'nav' ? l.drill.targets[l.drill.done] : null) : l.delivery ? l.delivery.targets[l.delivery.done] : nav ?? suggest(l)?.nav, beam = key ? beamAt(l, key) : null, to = beam?.pos ?? null, ring = useRef<THREE.Mesh>(null), arrow = useRef<THREE.Group>(null), up = ['own', 'lot'].includes(l.scene) ? l.level * FLOOR_H : 0
+  useFrame(({ clock }) => { const t = clock.elapsedTime; if (a.current) { a.current.position.y = 1.9 + Math.sin(t * 4) * 0.12; a.current.rotation.y = t * 2 } if (b.current) { (b.current.material as THREE.MeshBasicMaterial).opacity = 0.34 + Math.sin(t * 3) * 0.1; if (arrow.current && to) { const dx = to[0] - live.x, dz = to[1] - live.z, d = Math.hypot(dx, dz); arrow.current.visible = d > 2 && !live.y; if (d > 0.1) { arrow.current.position.set(live.x + dx / d * 0.95, up + 0.1, live.z + dz / d * 0.95); arrow.current.rotation.y = Math.atan2(dx, dz) } } if (ring.current) ring.current.scale.setScalar(1 + (t * 0.9 % 1) * 0.7); if (to && beam!.final && nav && Math.hypot(live.x - to[0], live.z - to[1]) < 2.5) useGame.setState({ nav: null }) } })
   return <>{spot && <group position-y={['own', 'lot'].includes(l.scene) ? l.level * FLOOR_H : 0}><mesh ref={a} position={[spot.x, 1.9, spot.z]} rotation-x={Math.PI}><coneGeometry args={[0.2, 0.36, 4]} /><meshBasicMaterial color="#ffd23f" /></mesh></group>}
-    {to && <mesh ref={b} position={[to[0], 7, to[1]]}><cylinderGeometry args={[0.42, 0.42, 14, 10, 1, true]} /><meshBasicMaterial color="#ffd23f" transparent opacity={0.35} side={THREE.DoubleSide} depthWrite={false} /></mesh>}</>
+    {to && <group ref={arrow} visible={false}><mesh rotation-x={Math.PI / 2} scale={[1, 1, 0.3]}><coneGeometry args={[0.22, 0.5, 3]} /><meshBasicMaterial color="#ff6b57" /></mesh></group>}
+    {to && <mesh ref={ring} position={[to[0], up + 0.07, to[1]]} rotation-x={-Math.PI / 2}><ringGeometry args={[0.5, 0.64, 28]} /><meshBasicMaterial color="#ffb400" transparent opacity={0.85} depthWrite={false} /></mesh>}
+    {to && <mesh ref={b} position={[to[0], up + 7, to[1]]}><cylinderGeometry args={[0.42, 0.42, 14, 10, 1, true]} /><meshBasicMaterial color="#ffd23f" transparent opacity={0.35} side={THREE.DoubleSide} depthWrite={false} /></mesh>}</>
 }

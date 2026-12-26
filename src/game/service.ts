@@ -1,5 +1,6 @@
 /** National Service rules: who serves, how a term unfolds, and what follows. Pure functions over Life. */
 import { newFun, rollDay } from './fun'
+import { checkGuide, newGuide } from './guide'
 import { BRANCHES, FIT_TEXT, PROGRAMME, SERVICE, VOCATIONS, type Fit } from '../config/service'
 import { INTERESTS } from '../config/family'
 import { newLove } from './love'
@@ -16,7 +17,7 @@ export function upgrade(l: Life): Life {
   for (const p of [n.me, ...n.people]) if (!p.interests) { const h = p.id.charCodeAt(0) + p.id.length * 7; p.interests = [INTERESTS[h % 8], INTERESTS[(h + 3) % 8]]; p.likes = p.sex === 'male' ? 'women' : 'men' }
   if (!n.ns) { n.ns = newService(); if (years(n.me.ageM) >= 21) n.ns.phase = isLiable(n) ? 'done' : 'none'; if (n.ns.phase === 'done') n.ns.cycles = SERVICE.recall.cycles }
   if (['own', 'lot'].includes(n.scene) && !n.homes.some(h => h.id === n.at)) { n.scene = 'home'; n.pos = [1.5, 1.5]; n.level = 0 }
-  n.queue = n.queue.filter(q => q.title !== 'National Service'); return n
+  n.queue = n.queue.filter(q => q.title !== 'National Service'); n.guide ??= newGuide(); checkGuide(n, true); return n
 }
 export const isLiable = (l: Life) => l.me.sex === SERVICE.liableSex && SERVICE.liableStatus.includes(l.status)
 export const mustServeFirst = (l: Life) => l.ns.phase === 'serving' || (isLiable(l) && l.ns.phase !== 'done' && l.ns.phase !== 'exempt' && l.me.ageM >= SERVICE.enlistAgeM)

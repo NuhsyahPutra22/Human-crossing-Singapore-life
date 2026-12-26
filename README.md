@@ -22,6 +22,7 @@ npm run build:single   # one portable HTML file in dist-single/
 - `src/game/company.ts`, `src/game/wealth.ts`: trading, staff, investments, licences and vehicles. `src/world/city.ts` holds Marina Quay and the driving circuit.
 - `src/config/finance.ts`: insurance, card, loan and hospital figures.
 - `src/config/legacy.ts`, `src/game/legacy.ts`: retirement, wills, settling an estate, heirlooms and family achievements. `src/ui/Legacy.tsx` is the Legacy app.
+- `src/config/guide.ts`, `src/game/guide.ts`: guided tasks that teach the game step by step. `src/ui/Tasks.tsx` is the Tasks app.
 - `src/config/fun.ts`, `src/game/fun.ts`: daily missions, stars and dress-up. `src/world/Fun.tsx` and `decor.ts` hold stars, pets, trampolines, traffic and town decorations.
 - `src/config/travel.ts`, `src/world/trip.ts`: the four holiday places.
 - `src/config/districts.ts`, `src/world/districts.ts`: Lorong Cempaka, Pulau Angsa and Sky Garden, and how each suits a business.
