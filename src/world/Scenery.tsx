@@ -16,13 +16,21 @@ export function textTexture(text: string, fg: string, bg: string, aspect?: numbe
   y.fillStyle = bg; y.beginPath(); y.roundRect(0, 0, c.width, H, aspect ? 14 : 60); y.fill(); y.fillStyle = fg; y.font = font; y.textAlign = 'center'; y.textBaseline = 'middle'; const s = Math.min(1.25, (c.width - 40) / w); y.translate(c.width / 2, H / 2 + 7); y.scale(s, s); y.fillText(text, 0, 0)
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; const r = { tex, aspect: c.width / H }; cache.set(key, r); return r
 }
-const SignMesh = ({ s }: { s: Sign }) => { const t = useMemo(() => textTexture(s.text, s.fg, s.bg, s.w / s.h), [s]); return <mesh position={[s.x, s.y, s.z]} rotation-y={s.ry}><planeGeometry args={[s.w, s.h]} /><meshLambertMaterial map={t.tex} transparent emissive="#ffffff" emissiveMap={t.tex} emissiveIntensity={0.28} /></mesh> }
+const SignMesh = ({ s }: { s: Sign }) => { const t = useMemo(() => textTexture(s.text, s.fg, s.bg, s.w / s.h), [s]); return <mesh position={[s.x, s.y, s.z]} rotation-y={s.ry}><planeGeometry args={[s.w, s.h]} /><meshLambertMaterial map={t.tex} transparent emissive="#ffffff" emissiveMap={t.tex} emissiveIntensity={0.28} onBeforeCompile={cutShader} /></mesh> }
 export const night = (min: number) => { const h = min / 60; return h < 5.8 ? 1 : h < 7.2 ? 1 - (h - 5.8) / 1.4 : h < 18.3 ? 0 : h < 19.6 ? (h - 18.3) / 1.3 : 1 }
-const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true }), glowMat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffcf7a', emissiveIntensity: 0 })
+/** Whatever stands between the camera and the player is cut away: a small window for posts, a wide one for buildings. */
+export const cut = { at: { value: new THREE.Vector3() }, size: { value: new THREE.Vector2(1, 1) }, r: { value: 0 }, base: { value: 0 } }
+function cutShader(sh: THREE.WebGLProgramParametersWithUniforms) {
+    Object.assign(sh.uniforms, { cutAt: cut.at, cutSize: cut.size, cutR: cut.r, cutBase: cut.base })
+    sh.vertexShader = 'varying float vCutZ; varying float vCutY;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvCutZ = -mvPosition.z; vCutY = (modelMatrix * vec4(transformed, 1.0)).y;')
+    sh.fragmentShader = 'varying float vCutZ; varying float vCutY; uniform vec3 cutAt; uniform vec2 cutSize; uniform float cutR; uniform float cutBase;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\nif (cutR > 0.0 && vCutZ < cutAt.z - 0.8 && vCutY > cutBase + 0.35 && length((gl_FragCoord.xy - cutAt.xy * cutSize) / cutSize.y) < cutR) discard;')
+}
+const seeThrough = <M extends THREE.Material>(m: M): M => { m.onBeforeCompile = cutShader; return m }
+const solidMat = seeThrough(new THREE.MeshLambertMaterial({ vertexColors: true })), glowMat = seeThrough(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffcf7a', emissiveIntensity: 0 }))
 export function BuiltMesh({ b, shadow = true }: { b: Built; shadow?: boolean }) { return <>{b.solid && <mesh geometry={b.solid} material={solidMat} castShadow={shadow} receiveShadow />}{b.glow && <mesh geometry={b.glow} material={glowMat} />}{b.signs.map((s, i) => <SignMesh key={i} s={s} />)}</> }
 
 export function Sky({ inside }: { inside: boolean }) {
-  const sun = useRef<THREE.DirectionalLight>(null), hemi = useRef<THREE.HemisphereLight>(null), { scene } = useThree(), c = useMemo(() => ({ day: new THREE.Color('#9fdcf7'), dusk: new THREE.Color('#ffb28a'), night: new THREE.Color('#1c2a5c'), rain: new THREE.Color('#a9bccb'), cur: new THREE.Color(), room: new THREE.Color('#22315a') }), [])
+  const sun = useRef<THREE.DirectionalLight>(null), hemi = useRef<THREE.HemisphereLight>(null), { scene } = useThree(), c = useMemo(() => ({ day: new THREE.Color('#9fdcf7'), dusk: new THREE.Color('#ffb28a'), night: new THREE.Color('#1c2a5c'), rain: new THREE.Color('#a9bccb'), cur: new THREE.Color(), room: new THREE.Color('#7db4dc') }), [])
   useFrame(() => {
     const l = useGame.getState().life; if (!l) return; const n = night(l.minute), dusk = Math.max(0, 1 - Math.abs(n - 0.5) * 2)
     c.cur.copy(l.weather === 'rain' ? c.rain : c.day).lerp(c.dusk, dusk * 0.8).lerp(c.night, n * n)

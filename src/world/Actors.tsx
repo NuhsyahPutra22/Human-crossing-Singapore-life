@@ -23,16 +23,19 @@ import { bounced, didJump, isOutdoor, walked, crash, busy, hitCheckpoint, mut, s
 import { decayNeeds, years } from '../game/sim'
 import { PLACE_IN, activeSpots, suggest } from '../game/spots'
 import type { Life, Person } from '../game/types'
-import { textTexture } from './Scenery'
+import { cut, textTexture } from './Scenery'
 import { sfx } from '../game/audio'
 
 const TURN = (a: number, b: number, t: number) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * t }
 export function walkSpeed(l: Life, riding: boolean) { const y = years(l.me.ageM); return riding ? 9.5 : l.me.ageM < 13 ? 1.7 : y < 4 ? 3 : y < 10 ? 4.6 : y < 60 ? 5.4 : y < 76 ? 4.4 : 3.3 }
 
+/** Babies and children are small, so the camera sits closer to them. */
+const near = (h: number) => Math.max(0.68, Math.min(1, 0.52 + h * 0.32))
 export function Player({ colliders, scene }: { colliders: Box2[]; scene: string }) {
-  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), me = useGame(s => s.life!.me), riding = useGame(s => s.riding), car = useGame(s => s.car), hat = useGame(s => s.life!.fun.hat), moto = car ? vehicleType(car).cls === 'bike' : false, tilt = useRef<THREE.Group>(null), { camera } = useThree()
-  const look = useRef(new THREE.Vector3()), tick = useRef(0), dist = useRef(live.zoom)
-  useFrame((_, raw) => {
+  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), me = useGame(s => s.life!.me), riding = useGame(s => s.riding), car = useGame(s => s.car), hat = useGame(s => s.life!.fun.hat), moto = car ? vehicleType(car).cls === 'bike' : false, tilt = useRef<THREE.Group>(null), { camera, gl } = useThree()
+  const look = useRef(new THREE.Vector3()), tick = useRef(0), dist = useRef(live.zoom), hole = useRef(0)
+  useEffect(() => () => { cut.r.value = 0 }, [])
+  useFrame(({ size }, raw) => {
     const dt = Math.min(raw, 0.05), st = useGame.getState(), l = st.life; if (!l || !g.current) return
     const stop = busy(), K = live.keys
     let ix = live.joy.x + (K.has('d') || K.has('arrowright') ? 1 : 0) - (K.has('a') || K.has('arrowleft') ? 1 : 0), iz = live.joy.y + (K.has('s') || K.has('arrowdown') ? 1 : 0) - (K.has('w') || K.has('arrowup') ? 1 : 0)
@@ -62,14 +65,22 @@ export function Player({ colliders, scene }: { colliders: Box2[]; scene: string 
     const inHouse = scene === 'lot' && !!home && (l.level > 0 || insideAt(home, 0, live.x, live.z)); if (inHouse !== st.inHouse) useGame.setState({ inHouse })
     g.current.position.set(live.x, base + live.y, live.z); g.current.rotation.y = live.ry; motion.current.speed = stop ? 0 : live.speed
     // camera
-    const h = heightAt(l.me.ageM / 12), iso = st.cam === 'iso', inside = !!room || inHouse, pitch = iso ? 0.85 : home && inside ? Math.max(0.78, live.pitch) : inside ? Math.max(0.5, live.pitch) : live.pitch
-    let d = (iso ? live.zoom * (inside ? 1.5 : 2.6) : live.zoom * (inside ? 1.05 : 1)) * (vt ? 1.3 : 1)
-    const tx = live.x, ty = base + live.y * 0.85 + h * 0.8 + (inside ? 0.25 : 0.55), tz = live.z, cx = Math.sin(live.yaw) * Math.cos(pitch), cz = Math.cos(live.yaw) * Math.cos(pitch), cy = Math.sin(pitch)
-    if (!inside) for (let s = 1; s < d; s += 0.5) { const x = tx + cx * s, y = ty + cy * s, z = tz + cz * s; const hit = colliders.find(c => c.w * c.d > 5 && y > (c.y0 ?? 0) - 0.2 && y < (c.y1 ?? 3) + 0.2 && Math.abs(x - c.x) < c.w / 2 + 0.3 && Math.abs(z - c.z) < c.d / 2 + 0.3); if (hit) { const leaves = hit.ghost && hit.w === hit.d; d = Math.max(leaves ? Math.min(d, 4.4) : 1.6, s - 0.6); break } }
+    const h = heightAt(l.me.ageM / 12), tall = size.height > size.width, fov = tall ? 56 : 50, iso = st.cam === 'iso', inside = !!room || inHouse, pitch = iso ? 0.85 : home && inside ? Math.max(0.78, live.pitch) : inside ? Math.max(tall ? 0.62 : 0.5, live.pitch) : live.pitch
+    const lens = camera as THREE.PerspectiveCamera; if (lens.fov !== fov) { lens.fov = fov; lens.updateProjectionMatrix() }
+    let d = (iso ? live.zoom * (inside ? 1.5 : 2.6) : live.zoom * (inside ? 1.05 : 1)) * (vt ? 1.3 : near(h))
+    // indoors, stop the view sliding past the walls: hold it back a little, with the character lower on screen
+    const keep = room && !home ? Math.min(d * 0.26, 1.9) : 0, hold = (v: number, m: number) => Math.max(-Math.max(0, m - keep), Math.min(Math.max(0, m - keep), v))
+    const tx = keep ? hold(live.x, bx + 0.6) : live.x, ty = base + live.y * 0.85 + h * 0.8 + (inside ? 0.25 : 0.55), tz = keep ? hold(live.z, bz) : live.z
+    const cx = Math.sin(live.yaw) * Math.cos(pitch), cz = Math.cos(live.yaw) * Math.cos(pitch), cy = Math.sin(pitch); let blocked = false
+    if (!inside) for (let q = 0.8; q < d && !blocked; q += 0.5) { const x = tx + cx * q, y = ty + cy * q, z = tz + cz * q; blocked = colliders.some(c => c.w * c.d > 1.5 && y > (c.y0 ?? 0) - 0.2 && y < (c.y1 ?? 3) + 0.4 && Math.abs(x - c.x) < c.w / 2 + 0.3 && Math.abs(z - c.z) < c.d / 2 + 0.3) }
     dist.current = live.snap || d < dist.current ? d : dist.current + (d - dist.current) * Math.min(1, dt * 4)
     const p = new THREE.Vector3(tx + cx * dist.current, ty + cy * dist.current, tz + cz * dist.current), t = new THREE.Vector3(tx, ty, tz)
     if (live.snap) { camera.position.copy(p); look.current.copy(t); live.snap = false } else { camera.position.lerp(p, 1 - Math.exp(-dt * 12)); look.current.lerp(t, 1 - Math.exp(-dt * 14)) }
     camera.lookAt(look.current)
+    // cut away buildings and posts in front of the character, unless the house builder is using the same materials
+    const goal = blocked ? 1.6 : 0.16; hole.current = live.snap ? goal : hole.current + (goal - hole.current) * Math.min(1, dt * (goal > hole.current ? 4 : 7))
+    camera.updateMatrixWorld(); const eye = new THREE.Vector3(live.x, base + live.y + h * 0.55, live.z).applyMatrix4(camera.matrixWorldInverse), depth = -eye.z; eye.applyMatrix4(camera.projectionMatrix)
+    cut.at.value.set(eye.x / 2 + 0.5, eye.y / 2 + 0.5, depth); gl.getDrawingBufferSize(cut.size.value); cut.base.value = base; cut.r.value = st.builder || inside ? 0 : hole.current
     // clock and nearest thing to use
     if (!stop && st.speed) { live.clock += dt * 1.6 * st.speed; if (live.clock - l.minute >= 5 || live.clock < l.minute) { const m = live.clock < l.minute ? 0 : live.clock - l.minute; if (m) mut(x => { x.minute += m; decayNeeds(x, m) }); else live.clock = l.minute; if (useGame.getState().life!.minute >= 1439) { toast('You fell asleep on your feet. Someone carried you home'); sleep() } } }
     if (l.drill && !stop) { live.drillT += dt; const id = l.drill.targets[l.drill.done], t = CAMP[id] ?? TRACK[id], drive = l.drill.kind === 'drive'; if (Math.hypot(live.x - t[0], live.z - t[1]) < (drive ? 2.9 : 1.7) && (!drive || !STOPS.includes(id) || Math.abs(live.speed) < 0.5)) hitCheckpoint() }
