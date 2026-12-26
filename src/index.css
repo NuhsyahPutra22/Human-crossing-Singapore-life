@@ -1,0 +1,20 @@
+@import "tailwindcss";
+@theme { --color-ink:#14294f; --color-blue:#1d3f94; --color-sky:#d9ecfb; --color-coral:#ff6b57; --color-kaya:#ffd23f; --color-leaf:#1d8a5a; --color-mute:#566685; --font-head:"Baloo 2","Trebuchet MS",sans-serif; --font-sans:"Nunito",system-ui,sans-serif; }
+:root{color-scheme:light}
+html,body,#root{height:100%;margin:0;overflow:hidden;background:#9fdcf7;overscroll-behavior:none}
+body{font-family:var(--font-sans);font-weight:500;color:var(--color-ink);-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+h1,h2,h3,.head{font-family:var(--font-head);line-height:1.1}
+button{cursor:pointer;touch-action:manipulation}button:disabled{cursor:not-allowed;opacity:.45}
+:focus-visible{outline:3px solid var(--color-kaya);outline-offset:2px}
+input[type=text]{user-select:text;-webkit-user-select:text}
+.btn{font-family:var(--font-head);font-weight:700;min-height:46px;padding:8px 18px;border-radius:14px;background:var(--color-coral);color:#3a0d06;box-shadow:0 4px 0 #d14a37;transition:transform .08s,box-shadow .08s;font-size:17px;line-height:1.1}
+.btn:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 #d14a37}
+.btn.blue{background:var(--color-blue);color:#fff;box-shadow:0 4px 0 #112963}.btn.pale{background:var(--color-sky);color:var(--color-blue);box-shadow:0 4px 0 #a9cbe8}.btn.sm{min-height:44px;font-size:15px;padding:6px 14px}
+.row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 12px;border-radius:14px;background:#eef6fd;min-height:52px}
+button.row:hover:not(:disabled){background:#d9ecfb}
+.scroll{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.scroll>*{flex-shrink:0}
+.pop{animation:pop .22s cubic-bezier(.2,1.4,.5,1)}@keyframes pop{from{transform:scale(.92) translateY(14px);opacity:0}}
+.fade{animation:fade .5s forwards;pointer-events:none}@keyframes fade{from{opacity:1}to{opacity:0}}
+.bit{position:absolute;top:-20px;width:10px;height:16px;animation:drop 3s linear infinite}@keyframes drop{to{transform:translateY(110vh) rotate(720deg)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.fade{opacity:0}.bit{display:none}}

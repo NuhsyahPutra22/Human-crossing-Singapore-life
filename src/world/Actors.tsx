@@ -1,0 +1,94 @@
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import { Billboard } from '@react-three/drei'
+import * as THREE from 'three'
+import { Person as Body, heightAt, type Motion } from './Person'
+import { ROOMS } from './rooms'
+import { HALF } from './town'
+import { CAMP, CAMP_HALF } from './camp'
+import { FLOOR_H, insideAt } from './house'
+import { BRANCHES } from '../config/service'
+import type { Box2 } from './kit'
+import { findPath } from './path'
+import { whereIs } from './schedule'
+import { live } from '../game/live'
+import { busy, hitCheckpoint, mut, sleep, toast, useGame } from '../game/store'
+import { decayNeeds, years } from '../game/sim'
+import { PLACE_IN, activeSpots, suggest } from '../game/spots'
+import type { Life, Person } from '../game/types'
+import { textTexture } from './Scenery'
+
+const TURN = (a: number, b: number, t: number) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * t }
+export function walkSpeed(l: Life, riding: boolean) { const y = years(l.me.ageM); return riding ? 9.5 : l.me.ageM < 13 ? 1.7 : y < 4 ? 3 : y < 10 ? 4.6 : y < 60 ? 5.4 : y < 76 ? 4.4 : 3.3 }
+
+export function Player({ colliders, scene }: { colliders: Box2[]; scene: string }) {
+  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), me = useGame(s => s.life!.me), riding = useGame(s => s.riding), { camera } = useThree()
+  const look = useRef(new THREE.Vector3()), tick = useRef(0), dist = useRef(live.zoom)
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05), st = useGame.getState(), l = st.life; if (!l || !g.current) return
+    const stop = busy(), K = live.keys
+    let ix = live.joy.x + (K.has('d') || K.has('arrowright') ? 1 : 0) - (K.has('a') || K.has('arrowleft') ? 1 : 0), iz = live.joy.y + (K.has('s') || K.has('arrowdown') ? 1 : 0) - (K.has('w') || K.has('arrowup') ? 1 : 0)
+    const n = Math.hypot(ix, iz); if (n > 1) { ix /= n; iz /= n }
+    const max = walkSpeed(l, st.riding) * (l.needs.energy < 8 ? 0.6 : 1), want = stop ? 0 : Math.min(1, n) * max
+    live.speed += (want - live.speed) * Math.min(1, dt * 11)
+    if (!stop && n > 0.08) { const a = Math.atan2(ix, iz) + live.yaw; live.ry = TURN(live.ry, a, Math.min(1, dt * 12)); live.x += Math.sin(a) * live.speed * dt; live.z += Math.cos(a) * live.speed * dt }
+    // push out of walls
+    const rad = scene === 'own' || scene === 'lot' ? 0.26 : 0.32, home = scene === 'own' || scene === 'lot' ? l.homes.find(h => h.id === l.at)?.plan : undefined, base = home ? l.level * FLOOR_H : 0, room = ROOMS[scene] ?? (scene === 'own' && home ? { w: home.w, d: home.d } : undefined), bx = room ? room.w / 2 - 0.35 : scene === 'lot' && home ? home.w / 2 + 8 : scene === 'camp' ? CAMP_HALF[0] : HALF, bz = room ? room.d / 2 - 0.35 : scene === 'lot' && home ? home.d / 2 + 5 : scene === 'camp' ? CAMP_HALF[1] : HALF - 6
+    for (const c of colliders) { if (c.ghost || (c.y0 ?? 0) > 1.6 || (c.y1 ?? 3) < 0.2) continue; const dx = live.x - c.x, dz = live.z - c.z, px = c.w / 2 + rad - Math.abs(dx), pz = c.d / 2 + rad - Math.abs(dz); if (px > 0 && pz > 0) { if (px < pz) live.x += Math.sign(dx || 1) * px; else live.z += Math.sign(dz || 1) * pz } }
+    live.x = Math.max(-bx, Math.min(bx, live.x)); live.z = Math.max(-bz, Math.min(bz, live.z))
+    const inHouse = scene === 'lot' && !!home && (l.level > 0 || insideAt(home, 0, live.x, live.z)); if (inHouse !== st.inHouse) useGame.setState({ inHouse })
+    g.current.position.set(live.x, base, live.z); g.current.rotation.y = live.ry; motion.current.speed = stop ? 0 : live.speed
+    // camera
+    const h = heightAt(l.me.ageM / 12), iso = st.cam === 'iso', inside = !!room || inHouse, pitch = iso ? 0.85 : home && inside ? Math.max(0.78, live.pitch) : inside ? Math.max(0.5, live.pitch) : live.pitch
+    let d = iso ? live.zoom * (inside ? 1.5 : 2.6) : live.zoom * (inside ? 1.05 : 1)
+    const tx = live.x, ty = base + h * 0.8 + 0.25, tz = live.z, cx = Math.sin(live.yaw) * Math.cos(pitch), cz = Math.cos(live.yaw) * Math.cos(pitch), cy = Math.sin(pitch)
+    if (!inside) for (let s = 1; s < d; s += 0.5) { const x = tx + cx * s, y = ty + cy * s, z = tz + cz * s; const hit = colliders.find(c => c.w * c.d > 5 && y > (c.y0 ?? 0) - 0.2 && y < (c.y1 ?? 3) + 0.2 && Math.abs(x - c.x) < c.w / 2 + 0.3 && Math.abs(z - c.z) < c.d / 2 + 0.3); if (hit) { const leaves = hit.ghost && hit.w === hit.d; d = Math.max(leaves ? Math.min(d, 4.4) : 1.6, s - 0.6); break } }
+    dist.current = live.snap || d < dist.current ? d : dist.current + (d - dist.current) * Math.min(1, dt * 4)
+    const p = new THREE.Vector3(tx + cx * dist.current, ty + cy * dist.current, tz + cz * dist.current), t = new THREE.Vector3(tx, ty, tz)
+    if (live.snap) { camera.position.copy(p); look.current.copy(t); live.snap = false } else { camera.position.lerp(p, 1 - Math.exp(-dt * 12)); look.current.lerp(t, 1 - Math.exp(-dt * 14)) }
+    camera.lookAt(look.current)
+    // clock and nearest thing to use
+    if (!stop && st.speed) { live.clock += dt * 1.6 * st.speed; if (live.clock - l.minute >= 5 || live.clock < l.minute) { const m = live.clock < l.minute ? 0 : live.clock - l.minute; if (m) mut(x => { x.minute += m; decayNeeds(x, m) }); else live.clock = l.minute; if (useGame.getState().life!.minute >= 1439) { toast('You fell asleep on your feet. Someone carried you home'); sleep() } } }
+    if (l.drill && !stop) { live.drillT += dt; const t = CAMP[l.drill.targets[l.drill.done]]; if (Math.hypot(live.x - t[0], live.z - t[1]) < 1.7) hitCheckpoint() }
+    if ((tick.current += dt) > 0.12) {
+      tick.current = 0; let best: { id: string; label: string } | null = null, bd = 1e9
+      for (const s of activeSpots(l)) { const q = Math.hypot(live.x - s.x, live.z - s.z); if (q < (s.r ?? 1.4) + 0.35 && q < bd) { const label = s.label(l); if (label) { bd = q; best = { id: s.id, label } } } }
+      if (!l.drill) for (const [id, q] of live.npcs) { const e = Math.hypot(live.x - q.x, live.z - q.z) + 0.25; if (e < 1.9 && e < bd) { const who = l.people.find(x => x.id === id); if (who) { bd = e; best = { id: 'npc:' + id, label: `Talk to ${who.given}` } } } }
+      if (best?.id !== st.near?.id || best?.label !== st.near?.label) useGame.setState({ near: best })
+    }
+  })
+  const branch = useGame(s => s.life!.ns.branch), look2 = useMemo(() => scene === 'camp' || scene === 'bunk' ? { ...me.look, top: me.look.style === 'tudung' ? '#3b4434' : BRANCHES[branch].color, bottom: '#3b4434' } : me.look, [me.look, scene, branch])
+  return <group ref={g}><Body look={look2} ageM={me.ageM} motion={motion} riding={riding} /></group>
+}
+
+function Npc({ p, grid, x, z, follow }: { p: Person; grid: Uint8Array | null; x: number; z: number; follow: boolean }) {
+  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), pos = useRef({ x: follow ? live.x + 1 : x, z: follow ? live.z + 1 : z, ry: 0 }), path = useRef<[number, number][]>([]), goal = useRef(''), near = useGame(s => s.near?.id === 'npc:' + p.id)
+  useEffect(() => () => { live.npcs.delete(p.id) }, [p.id])
+  const tex = useMemo(() => textTexture(p.given, '#ffffff', '#14294f'), [p.given])
+  useFrame(({ camera }, raw) => {
+    const dt = Math.min(raw, 0.05), q = pos.current; if (!g.current) return
+    g.current.visible = Math.hypot(camera.position.x - q.x, camera.position.z - q.z) > 1.5 // never let someone block the view
+    let v = 0
+    const step = (tx: number, tz: number, sp: number) => { const dx = tx - q.x, dz = tz - q.z, d = Math.hypot(dx, dz); if (d > 0.05) { const s = Math.min(d, sp * dt); q.x += dx / d * s; q.z += dz / d * s; q.ry = TURN(q.ry, Math.atan2(dx, dz), Math.min(1, dt * 9)); v = sp } return d }
+    if (follow) { const d = Math.hypot(live.x - q.x, live.z - q.z); if (d > 12) { q.x = live.x + 1; q.z = live.z + 1 } else if (d > 1.7) step(live.x, live.z, Math.min(6, 1.6 * d)) }
+    else { const key = x + ',' + z; if (key !== goal.current) { if (goal.current && grid) path.current = findPath(grid, [q.x, q.z], [x, z]); else if (goal.current) path.current = [[x, z]]; goal.current = key } if (path.current.length) { const [a, b] = path.current[0]; if (step(a, b, 2.1) < 0.35) path.current.shift() } }
+    const d = Math.hypot(live.x - q.x, live.z - q.z); if (v === 0 && d < 3.4) q.ry = TURN(q.ry, Math.atan2(live.x - q.x, live.z - q.z), Math.min(1, dt * 5))
+    motion.current.speed = v; g.current.position.set(q.x, 0, q.z); g.current.rotation.y = q.ry; live.npcs.set(p.id, { x: q.x, z: q.z, ry: q.ry, speed: v })
+  })
+  return <group ref={g}><Body look={p.look} ageM={p.ageM} motion={motion} wave={near} />{near && <Billboard position={[0, heightAt(p.ageM / 12) + 0.42, 0]}><mesh><planeGeometry args={[0.36 * tex.aspect, 0.36]} /><meshBasicMaterial map={tex.tex} transparent /></mesh></Billboard>}</group>
+}
+export function Npcs({ grid, scene }: { grid: Uint8Array | null; scene: string }) {
+  const l = useGame(s => s.life!), y = years(l.me.ageM)
+  const minder = scene === 'town' && y < 7 ? l.people.find(p => p.alive && ['mother', 'father', 'grandmother', 'grandfather'].includes(p.rel)) : undefined
+  return <>{l.people.filter(p => p.alive).map(p => { const f = p === minder, w = whereIs(p, l); return f || w?.scene === scene ? <Npc key={p.id + scene + (f ? 'f' : '')} p={p} grid={grid} x={w?.x ?? 0} z={w?.z ?? 0} follow={f} /> : null })}</>
+}
+
+/** Bouncing arrow over the thing you can use, and a light beam over where you are heading. */
+export function Markers() {
+  const near = useGame(s => s.near), nav = useGame(s => s.nav), l = useGame(s => s.life!), a = useRef<THREE.Mesh>(null), b = useRef<THREE.Mesh>(null)
+  const spot = near && !near.id.startsWith('npc') ? activeSpots(l).find(s => s.id === near.id) : undefined
+  const key = l.drill ? (l.drill.kind === 'course' ? l.drill.targets[l.drill.done] : null) : l.delivery ? l.delivery.targets[l.delivery.done] : nav ?? suggest(l)?.nav, to = key ? PLACE_IN[l.scene]?.[key] ?? null : null
+  useFrame(({ clock }) => { const t = clock.elapsedTime; if (a.current) { a.current.position.y = 1.9 + Math.sin(t * 4) * 0.12; a.current.rotation.y = t * 2 } if (b.current) { (b.current.material as THREE.MeshBasicMaterial).opacity = 0.34 + Math.sin(t * 3) * 0.1; if (to && nav && Math.hypot(live.x - to[0], live.z - to[1]) < 2.5) useGame.setState({ nav: null }) } })
+  return <>{spot && <group position-y={['own', 'lot'].includes(l.scene) ? l.level * FLOOR_H : 0}><mesh ref={a} position={[spot.x, 1.9, spot.z]} rotation-x={Math.PI}><coneGeometry args={[0.2, 0.36, 4]} /><meshBasicMaterial color="#ffd23f" /></mesh></group>}
+    {to && <mesh ref={b} position={[to[0], 7, to[1]]}><cylinderGeometry args={[0.42, 0.42, 14, 10, 1, true]} /><meshBasicMaterial color="#ffd23f" transparent opacity={0.35} side={THREE.DoubleSide} depthWrite={false} /></mesh>}</>
+}
