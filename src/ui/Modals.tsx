@@ -45,7 +45,7 @@ export function Modals() {
   const m = useGame(s => s.modal), l = useGame(s => s.life!); if (!m) return null
   const y = years(l.me.ageM)
   switch (m.t) {
-    case 'phone': return <Phone app={m.app} />
+    case 'phone': return <Phone key={m.app ?? 'home'} app={m.app} />
     case 'talk': return l.people.some(p => p.id === m.id) ? <Talk key={m.id} id={m.id} /> : null
     case 'stall': return <Sheet title={STALLS[m.id].name} onClose={close}><p className="font-bold">Cash: {money(l.cash)}{y < 7 ? ', and your family is paying' : ''}</p><FoodRows stall={m.id} /><p className="text-[13px] text-mute">Prices include GST.</p></Sheet>
     case 'shop': return <Sheet title="Happy Basket Mart" onClose={close}><Goods /></Sheet>

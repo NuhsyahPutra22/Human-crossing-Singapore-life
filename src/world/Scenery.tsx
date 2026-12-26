@@ -35,10 +35,10 @@ export function Sky({ inside }: { inside: boolean }) {
   })
   return <><hemisphereLight ref={hemi} args={['#ffffff', '#c9b79c', 1.9]} /><directionalLight ref={sun} castShadow shadow-mapSize={[1024, 1024]} shadow-camera-left={-24} shadow-camera-right={24} shadow-camera-top={24} shadow-camera-bottom={-24} shadow-camera-far={80} shadow-bias={-0.0006} shadow-normalBias={0.05} /></>
 }
-export function Rain() {
-  const m = useRef<THREE.LineSegments>(null), geo = useMemo(() => { const p = new Float32Array(260 * 6); for (let i = 0; i < 260; i++) { const x = Math.random() * 30 - 15, y = Math.random() * 14, z = Math.random() * 30 - 15; p.set([x, y, z, x, y + 0.6, z], i * 6) } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); return g }, [])
-  useFrame((_, dt) => { if (!m.current) return; m.current.position.set(live.x, 0, live.z); const a = geo.attributes.position as THREE.BufferAttribute; for (let i = 0; i < 260; i++) { let y = a.getY(i * 2) - dt * 17; if (y < 0) y += 14; a.setY(i * 2, y); a.setY(i * 2 + 1, y + 0.6) } a.needsUpdate = true })
-  return <lineSegments ref={m} geometry={geo} frustumCulled={false}><lineBasicMaterial color="#e8f4ff" transparent opacity={0.5} /></lineSegments>
+export function Rain({ snow }: { snow?: boolean }) {
+  const m = useRef<THREE.LineSegments>(null), geo = useMemo(() => { const p = new Float32Array(260 * 6); for (let i = 0; i < 260; i++) { const x = Math.random() * 30 - 15, y = Math.random() * 14, z = Math.random() * 30 - 15; p.set([x, y, z, x + (snow ? 0.12 : 0), y + (snow ? 0.12 : 0.6), z], i * 6) } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); return g }, [])
+  useFrame((_, dt) => { if (!m.current) return; m.current.position.set(live.x, 0, live.z); const a = geo.attributes.position as THREE.BufferAttribute; for (let i = 0; i < 260; i++) { let y = a.getY(i * 2) - dt * (snow ? 1.8 : 17); if (y < 0) y += 14; a.setY(i * 2, y); a.setY(i * 2 + 1, y + (snow ? 0.12 : 0.6)) } a.needsUpdate = true })
+  return <lineSegments ref={m} geometry={geo} frustumCulled={false}><lineBasicMaterial color={snow ? '#ffffff' : '#e8f4ff'} transparent opacity={snow ? 0.95 : 0.5} /></lineSegments>
 }
 const M = (c: string) => <meshLambertMaterial color={c} />
 export function TownLife() {

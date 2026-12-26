@@ -77,6 +77,7 @@ export function relationTo(me: Person, p: Person, all: Person[]): Rel {
   return 'relative'
 }
 export function heirsOf(l: Life): Person[] {
-  const order: Rel[] = ['son', 'daughter', 'grandson', 'granddaughter', 'wife', 'husband', 'niece', 'nephew', 'brother', 'sister', 'cousin']
-  return l.people.filter(p => p.alive && order.includes(p.rel) && p.ageM < l.me.ageM + 60 && p.ageM < 70 * 12).sort((a, b) => order.indexOf(a.rel) - order.indexOf(b.rel) || a.ageM - b.ageM)
+  // closest first, then eldest first, with sons and daughters treated alike
+  const order: Rel[][] = [['son', 'daughter'], ['grandson', 'granddaughter'], ['wife', 'husband'], ['niece', 'nephew'], ['brother', 'sister'], ['cousin']], near = (p: Person) => order.findIndex(g => g.includes(p.rel))
+  return l.people.filter(p => p.alive && near(p) >= 0 && p.ageM < l.me.ageM + 60 && p.ageM < 70 * 12).sort((a, b) => near(a) - near(b) || b.ageM - a.ageM)
 }

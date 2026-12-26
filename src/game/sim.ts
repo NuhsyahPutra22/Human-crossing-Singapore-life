@@ -9,6 +9,9 @@ import { careDecay, familyEvent, familyMonth, freshSelf, householdCosts, househo
 import { equity, homeJoy, propertyMonth } from './property'
 import { HOUSING } from '../config/housing'
 import { POLICY, type CourseId } from '../config/policy'
+import { HEIRLOOMS, LEGACY } from '../config/legacy'
+import { newFun, rollDay } from './fun'
+import { checkBucket, checkFeats, epitaph, heirloomToLeave, passDown, settle } from './legacy'
 import { EVENTS, GOODS, JOBS, LIFE_EVENTS, type Diet, type Job, type Qual } from '../config/content'
 import type { Background, Culture, Life, Look, Milestone, Mode, Person, Sex, Status } from './types'
 import { BACKGROUNDS, buildFamily, classmates, displayName, heirsOf, makePerson, neighbours, randomLook, relationTo } from './family'
@@ -23,7 +26,7 @@ export const stageName = (y: number) => y < 1 ? 'Infant' : y < 4 ? 'Toddler' : y
 export const fullName = (l: Life, p: Person = l.me) => displayName(p.given, l.surname, l.culture, p.sex)
 export const isStudent = (l: Life) => l.school.stage !== 'none'
 export const happiness = (l: Life) => clamp(l.needs.fun * 0.4 + (100 - l.needs.stress) * 0.3 + l.needs.health * 0.3)
-export const eventNow = (l: Life) => { const span = Math.max(1, l.agePace); return EVENTS.find(e => ((e.month - (l.month % 12) + 12) % 12) < Math.min(span, 3)) ?? null }
+export const eventNow = (l: Life) => { const span = Math.max(1, l.agePace); const away = (m: number) => (m - (l.month % 12) + 12) % 12; return EVENTS.filter(e => away(e.month) < Math.min(span, 3)).sort((a, b) => away(a.month) - away(b.month))[0] ?? null }
 export const canGoOut = (l: Life) => l.me.ageM >= 12
 export const say = (l: Life, text: string) => { l.log.push({ ageM: l.me.ageM, text }); if (l.log.length > 160) l.log.splice(0, 20) }
 export const book = (l: Life, text: string, amt: number) => { l.cash += amt; l.ledger.unshift({ m: l.month, text, amt: Math.round(amt * 100) / 100 }); l.ledger.length = Math.min(l.ledger.length, 80) }
@@ -44,8 +47,9 @@ export function newLife(o: NewLife, r: Rand, seed = 1): Life {
     house: { savings: B.savings, income: 0, expenses: B.expenses }, ytdIncome: 0, lifetimeEarnings: 0, lastIncome: 0, lastExpenses: 0,
     ledger: [], bag: { toy: 1 }, placed: [], year0: 2026, month: Math.floor(r() * 12), day: Math.floor(r() * 5), minute: 9 * 60, agePace: 3, ageAfterBirthday: 0,
     queue: [], log: [], seen: [], community: 0, happinessSum: 0, happinessN: 0, generation: 1, ancestors: [], heirloom: null, delivery: null, weather: 'clear', joinedEvent: false, biz: [], econ: newEcon(), invest: {}, vehicles: [], licence: newLicence(), pass: false, love: newLove(), wedding: null, pregnancy: null, trying: false, adoption: null, familyLeave: 0, helper: false, meals: 'mix', chores: {}, along: true, support: 0, selves: {}, dated: [], homes: [], homeId: 'family', at: '', level: 0, bto: null, btoTries: 0, status: o.status ?? 'citizen', ns: newService(), drill: null, cover: { health: false, life: false }, card: null, loan: null, budget: 0, scene: 'ward', pos: [0, 2.4],
+    will: null, payFrom: POLICY.cpf.payoutAge, downsize: null, bucket: [], album: [], trip: null, feats: [], heirlooms: [], fun: newFun(),
   }
-  l.house.income = householdIncome(l)
+  l.house.income = householdIncome(l); rollDay(l)
   l.queue.push({ kind: 'notice', title: `Welcome, ${fullName(l)}`, text: `Born ${MONTHS[l.month % 12]} ${calYear(l)}, ${(2.6 + r() * 1.2).toFixed(1)} kg. ${people.some(p => p.rel === 'father') ? 'Mum and Dad are' : 'Mum is'} waiting to hold you. Crawl over and say hello, then head home.` })
   say(l, 'Born in the estate polyclinic’s maternity ward')
   return l
@@ -96,9 +100,9 @@ function settleMonth(l: Life, payFactor: number) {
   if (age >= POLICY.cpf.retirementAccountAge && !l.seen.includes('ra')) {
     l.seen.push('ra'); l.cpf.ra += l.cpf.sa; l.cpf.sa = 0
     const move = Math.min(l.cpf.oa, Math.max(0, POLICY.cpf.retirementSum - l.cpf.ra)); l.cpf.oa -= move; l.cpf.ra += move
-    if (l.cpf.ra > 1) l.queue.push({ kind: 'notice', title: 'Retirement Account created', text: `At ${POLICY.cpf.retirementAccountAge}, your Special Account and part of your Ordinary Account became a Retirement Account of $${Math.round(l.cpf.ra).toLocaleString()}. Payouts start at ${POLICY.cpf.payoutAge}.` })
+    if (l.cpf.ra > 1) l.queue.push({ kind: 'notice', title: 'Retirement Account created', text: `At ${POLICY.cpf.retirementAccountAge}, your Special Account and part of your Ordinary Account became a Retirement Account of $${Math.round(l.cpf.ra).toLocaleString()}. Payouts start at ${l.payFrom}. You can change that in the Legacy app.` })
   }
-  if (age >= POLICY.cpf.payoutAge && l.cpf.ra > 1) { const left = Math.max(1, POLICY.cpf.payoutMonths - (l.me.ageM - POLICY.cpf.payoutAge * 12)), pay = Math.min(l.cpf.ra, Math.max(300, l.cpf.ra / left)); l.cpf.ra -= pay; book(l, 'Retirement payout', pay); income += pay }
+  if (age >= l.payFrom && l.cpf.ra > 1) { const left = Math.max(1, POLICY.cpf.payoutMonths - (l.me.ageM - l.payFrom * 12)), pay = Math.min(l.cpf.ra, Math.max(300, l.cpf.ra / left)); l.cpf.ra -= pay; book(l, 'Retirement payout', pay); income += pay }
   const pp = partnerPay(l), hc = householdCosts(l); if (pp) book(l, 'Household pay from family', pp); if (hc) book(l, 'Home, meals and childcare', -hc)
   const costs = monthlyCosts(l); if (costs) book(l, 'Home, phone and transport', -costs)
   if (l.studyLoan > 0) { l.studyLoan *= 1 + POLICY.studyLoan.interest / 12; if (l.job && !l.job.partTime) { const pay = Math.min(l.studyLoan, POLICY.studyLoan.monthlyRepayment); l.studyLoan -= pay; book(l, 'Study loan repayment', -pay) } }
@@ -198,6 +202,7 @@ export function advanceMonth(l: Life, r: Rand, o: { ageing: boolean; payFactor: 
     if (y === E.secondaryEndAge && l.school.sec === null) l.queue.push({ kind: 'secexam', title: 'Secondary certificate exam', text: 'Your school average counts for 60%, today’s paper for 40%. The result shapes your next options, not your whole life.' })
     if (was !== now) { l.queue.push({ kind: 'stage', title: `You are now a${/^[AEIOU]/.test(now) ? 'n' : ''} ${now.toLowerCase()}`, text: STAGE_TEXT[now] ?? '' , data: String(y) }); say(l, `Became a${/^[AEIOU]/.test(now) ? 'n' : ''} ${now.toLowerCase()}`) }
     else if (!o.auto || y % 10 === 0) l.queue.push({ kind: 'birthday', title: `Happy ${ordinal(y)} birthday`, text: birthdayLine(l), data: String(y) })
+    if (y === LEGACY.retireFrom && !l.will) l.queue.push({ kind: 'notice', title: 'A good time to plan', text: 'The Legacy app is on your phone. Plan your retirement, write a will and choose who carries the family story on.' })
     if (y > 75 && l.mode !== 'cozy') l.skills.fitness = clamp(l.skills.fitness - 1)
   }
   serviceMonth(l, r, o.auto)
@@ -215,7 +220,7 @@ export function advanceMonth(l: Life, r: Rand, o: { ageing: boolean; payFactor: 
     }
     if (r() < mortality(a, 74, 104)) {
       p.alive = false
-      if (p.line === 'family') { l.queue.push({ kind: 'loss', title: `Goodbye, ${p.given}`, text: `Your ${p.rel} passed away peacefully at ${a}. Neighbours fill the void deck to share stories and sit with you.` }); if (l.love.partner === p.id) { l.love = { ...newLove(), looking: l.love.looking }; l.trying = false } say(l, `Said goodbye to ${p.given}, your ${p.rel}`); l.needs.fun = clamp(l.needs.fun - 25); settleHousehold(l) }
+      if (p.line === 'family') { l.queue.push({ kind: 'loss', title: `Goodbye, ${p.given}`, text: `Your ${p.rel} passed away peacefully at ${a}. Neighbours fill the void deck to share stories and sit with you.` }); if (l.love.partner === p.id) { l.love = { ...newLove(), looking: l.love.looking }; l.trying = false } say(l, `Said goodbye to ${p.given}, your ${p.rel}`); { const w = passDown(l, p); if (w > 0) { book(l, `Inherited from ${p.given}`, w); l.queue.push({ kind: 'notice', title: `${p.given} left you something`, text: `Your share of what ${p.given} had kept safe for the family is $${w.toLocaleString()}.` }) } } l.needs.fun = clamp(l.needs.fun - 25); settleHousehold(l) }
       else { l.people = l.people.filter(x => x !== p); if (p.rel === 'neighbour') l.people.push(makePerson(r, 'mixed', 'neighbour', range(r, 26, 45) * 12, r() < 0.5 ? 'female' : 'male', { job: p.job, bond: 15 })) }
     }
   }
@@ -245,7 +250,8 @@ export function endDay(l: Life, r: Rand) {
   l.dated = []; householdDay(l); for (const b of l.biz) b.worked = false; if (l.vehicles.length) l.needs.energy = clamp(l.needs.energy + 6)
   const n = Math.max(1, l.agePace)
   for (let i = 0; i < n; i++) { advanceMonth(l, r, { ageing: l.agePace > 0, payFactor: missed ? 0.5 : 1, auto: false }); if (blocked(l)) break }
-  l.day++; l.minute = 7 * 60; s.attendedToday = false; s.homework = false; if (l.job) { l.job.workedToday = false; l.job.off = false } l.ns.trained = false; l.ns.off = false; l.drill = null
+  checkFeats(l); checkBucket(l); if (l.trip) l.trip = null
+  l.day++; rollDay(l); l.minute = 7 * 60; s.attendedToday = false; s.homework = false; if (l.job) { l.job.workedToday = false; l.job.off = false } l.ns.trained = false; l.ns.off = false; l.drill = null
   l.delivery = null; l.joinedEvent = false; l.weather = r() < 0.24 ? 'rain' : 'clear'
   const N = l.needs; N.energy = 100; N.hunger = clamp(N.hunger - 18, 20); N.hygiene = clamp(N.hygiene - 12); N.stress = clamp(N.stress - 18); N.health = clamp(N.health + (N.hunger > 30 ? 3 : -2) + l.skills.fitness * 0.02, 25)
   N.fun = clamp(N.fun + homeJoy(l)); if (l.homes.some(h => h.id === l.homeId && h.condition < 35)) N.stress = clamp(N.stress + 6)
@@ -268,7 +274,7 @@ export function skipTo(l: Life, targetM: number, r: Rand) {
   let guard = 0
   while (l.me.ageM < targetM && guard++ < 1300) { advanceMonth(l, r, { ageing: true, payFactor: 1, auto: true }); if (blocked(l)) break }
   if (l.queue.length > 7) l.queue = l.queue.filter(q => q.kind !== 'birthday')
-  l.day = (l.day + 1) % 7000; l.minute = 7 * 60; l.school.attendedToday = false; if (l.job) { l.job.workedToday = false; l.job.off = false } l.ns.trained = false; l.ns.off = false; l.ns.ict = false; l.drill = null; l.delivery = null
+  checkFeats(l); checkBucket(l); l.trip = null; l.day = (l.day + 1) % 7000; rollDay(l); l.minute = 7 * 60; l.school.attendedToday = false; if (l.job) { l.job.workedToday = false; l.job.off = false } l.ns.trained = false; l.ns.off = false; l.ns.ict = false; l.drill = null; l.delivery = null
   Object.assign(l.needs, { hunger: 75, energy: 95, hygiene: 85, fun: Math.max(55, l.needs.fun), stress: Math.min(40, l.needs.stress) })
 }
 export function decayNeeds(l: Life, minutes: number) {
@@ -292,30 +298,34 @@ export function applyFx(l: Life, fx: Record<string, number | undefined>) {
 
 // ---------- legacy ----------
 export function succeed(l: Life, heirId: string, r: Rand): Life {
-  const heir = l.people.find(p => p.id === heirId)!, n: Life = structuredClone(l), y = years(l.me.ageM), estate = Math.max(0, liquidWorth(l)) + (l.cover.life ? FINANCE.life.payout : 0)
-  n.ancestors.push({ name: fullName(l), born: calYear(l) - y, died: calYear(l), ageY: y, worth: Math.round(estate + l.homes.reduce((s, h) => s + (h.rented ? 0 : h.value), 0)), homes: l.homes.filter(h => !h.rented).map(h => h.name), biz: l.biz.filter(b => !b.closed).map(b => b.name), job: l.job ? JOBS.find(j => j.id === l.job!.id)!.name : l.retired ? 'Retired' : 'Community member', quals: l.school.quals, happiness: Math.round(l.happinessSum / Math.max(1, l.happinessN)), community: Math.round(l.community), earned: Math.round(l.lifetimeEarnings) })
+  checkFeats(l); const heir = l.people.find(p => p.id === heirId)!, E0 = settle(l, heirId), keepsake = heirloomToLeave(l), n: Life = structuredClone(l), y = years(l.me.ageM), estate = E0.money, home0 = l.homes.filter(h => !h.rented)
+  n.ancestors.push({ name: fullName(l), born: calYear(l) - y, died: calYear(l), ageY: y, id: l.me.id, look: l.me.look, sex: l.me.sex, line: epitaph(l), heirloom: keepsake?.name, worth: Math.max(0, Math.round(netWorth(l) + (l.cover.life ? FINANCE.life.payout : 0))), homes: l.homes.filter(h => !h.rented).map(h => h.name), biz: l.biz.filter(b => !b.closed).map(b => b.name), job: l.job ? JOBS.find(j => j.id === l.job!.id)!.name : l.retired ? 'Retired' : 'Community member', quals: l.school.quals, happiness: Math.round(l.happinessSum / Math.max(1, l.happinessN)), community: Math.round(l.community), earned: Math.round(l.lifetimeEarnings) })
   const me = n.people.find(p => p.id === heir.id)!, hy = years(me.ageM)
   n.people = n.people.filter(p => p.id !== heir.id && (p.line === 'family' || p.rel === 'neighbour'))
-  n.people.push({ ...n.me, alive: false })
+  n.people.push({ ...n.me, alive: false, bond: 100 }); n.people = n.people.filter(p => p.alive || p.rel !== 'relative')
+  for (const g of E0.gifts) { const p = n.people.find(x => x.id === g.id); if (p) p.wealth = (p.wealth ?? 0) + g.value }
   n.me = { ...me, rel: 'self', bond: 100 }; n.name = me.given; n.generation++
-  for (const p of n.people) if (p.line === 'family') { p.rel = relationTo(n.me, p, n.people); p.bond = Math.max(p.bond, 45) }
+  for (const p of n.people) if (p.line === 'family') { p.rel = relationTo(n.me, p, n.people); p.bond = clamp(Math.max(p.bond, 45) + (E0.leftOut.includes(p.id) ? LEGACY.leftOut : E0.gifts.some(g => g.id === p.id && g.value > 500) ? LEGACY.remembered : 0)) }
   if (hy >= 4) n.people.push(...classmates(r, me.ageM))
   const E = POLICY.education, quals: Qual[] = hy >= 17 ? ['sec'] : []; if (hy >= 22 && r() < 0.6) quals.push('poly')
   n.school = { stage: hy < E.preschoolAge ? 'none' : hy < E.primaryAge ? 'preschool' : hy < E.secondaryAge ? 'primary' : hy < E.secondaryEndAge ? 'secondary' : 'none', monthsLeft: 0, avg: 62, attended: 0, missed: 0, cca: null, psle: hy >= 13 ? 16 : null, sec: hy >= 17 ? 64 : null, quals, attendedToday: false, homework: false, best: 64 }
   n.ns = newService(); if (hy >= 21) { n.ns.phase = me.sex === 'male' && n.status !== 'foreign' ? 'done' : 'none'; n.ns.nextIct = me.ageM + 24; if (hy >= 30) n.ns.cycles = 3 }
   for (const p of n.people) delete p.unit
   if (HOUSING.loanClearedOnDeath) for (const h of n.homes) { h.loan = 0; h.monthly = 0 }
-  n.homes = n.homes.filter(h => !h.rented); n.bto = null; n.btoTries = 0; if (!n.homes.some(h => h.id === n.homeId)) n.homeId = 'family'; n.level = 0; n.at = ''
+  n.homes = n.homes.filter(h => E0.homes.includes(h.id)); n.biz = n.biz.filter(b => E0.biz.includes(b.id)); if (!l.will?.biz || !l.will.heir) for (const b of n.biz) { const Q = LEGACY.noSuccessor; b.rating = clamp(b.rating - Q.rating, 1, 5); b.buzz = clamp(b.buzz - Q.buzz); for (const s of b.staff) s.mood = clamp(s.mood - Q.mood) }
+  { const all = holdings(l), k = all > 0 ? E0.investments / all : 0; for (const [id, h] of Object.entries(n.invest)) { h.units *= k; h.cost *= k; if (h.units * (n.econ.price[id] ?? 0) < 0.01) delete n.invest[id] } }
+ n.bto = null; n.btoTries = 0; if (!n.homes.some(h => h.id === n.homeId)) n.homeId = 'family'; n.level = 0; n.at = ''
   n.cover = { health: false, life: false }; n.card = null; n.loan = null; n.drill = null
   const self = freshSelf(n, n.me, r); n.love = self.love; n.licence = self.licence; for (const p of n.people) p.hh = p.alive && !!p.hh && (!!heir.hh || p.ageM < 252); n.wedding = null; n.pregnancy = null; n.trying = false; n.adoption = null; n.familyLeave = 0; n.helper = false; n.chores = {}; n.dated = []; n.support = 0; delete n.selves[heir.id]; delete n.selves[l.me.id]
-  n.job = null; n.retired = false; n.studyLoan = 0; n.savings = Math.round(estate); n.cash = Math.round(Math.min(500, estate)); n.savings -= n.cash
+  n.job = null; n.retired = false; n.studyLoan = 0; n.savings = estate; n.cash = Math.min(500, estate); n.savings -= n.cash; n.wedding = null; n.will = null; n.payFrom = POLICY.cpf.payoutAge; n.downsize = null; n.bucket = []; n.trip = null; if (n.me.wealth) { n.savings += Math.round(n.me.wealth); n.me.wealth = 0 } if (keepsake) n.heirlooms.push({ id: keepsake.id, from: l.me.given }); n.fun = { ...n.fun, count: {}, day: -1, news: [] }
   n.cpf = { oa: 0, sa: 0, ma: 0, ra: 0 }; if (hy >= 25) { n.job = self.job; n.cpf.oa = (hy - 24) * 2600; n.cpf.sa = (hy - 24) * 900; n.cpf.ma = (hy - 24) * 1000 }
-  Object.assign(n, { ytdIncome: 0, lifetimeEarnings: 0, community: 0, happinessSum: 0, happinessN: 0, ledger: [], seen: [], log: [], queue: [], delivery: null, scene: 'home', pos: [0, 1.5], heirloom: l.heirloom ?? 'Jade-green enamel mug' })
+  Object.assign(n, { ytdIncome: 0, lifetimeEarnings: 0, community: 0, happinessSum: 0, happinessN: 0, ledger: [], seen: [], log: [], queue: [], delivery: null, scene: 'home', pos: [0, 1.5], heirloom: keepsake?.name ?? l.heirloom ?? 'Jade-green enamel mug' })
   if (heir.kid) { n.school = { ...n.school, ...self.school } }
-  n.needs = { hunger: 80, energy: 90, hygiene: 90, fun: 70, stress: 15, health: 92 }; n.skills = { knowledge: Math.min(60, hy * 2), fitness: 25, social: 25, creativity: 20, cooking: 10 }
+  n.needs = { hunger: 80, energy: 90, hygiene: 90, fun: 70, stress: 15, health: 92 }; n.skills = { knowledge: Math.min(60, hy * 2), fitness: 25, social: 25, creativity: 20, cooking: 10 }; for (const x of n.heirlooms) { const h = HEIRLOOMS.find(q => q.id === x.id); if (h?.skill) n.skills[h.skill] = clamp(n.skills[h.skill] + (h.plus ?? 0)) }
   n.ledger.push({ m: n.month, text: `Inherited from ${l.me.given}`, amt: Math.round(estate) })
-  say(n, `Inherited ${l.me.given}’s home, savings and the family ${n.heirloom?.toLowerCase()}`)
-  n.queue.push({ kind: 'notice', title: `You are now ${me.given}`, text: `Generation ${n.generation}, age ${hy}. You inherit $${Math.round(estate).toLocaleString()}, the family flat with everything in it, ${n.homes.length ? `${n.homes.map(h => h.name).join(' and ')} free of any mortgage, ` : ''}${n.biz.length ? `${n.biz.map(b => b.name).join(' and ')}, ` : ''}and the ${n.heirloom?.toLowerCase()} that has been on the shelf for as long as anyone remembers.` })
+  say(n, `Took over the family story from ${l.me.given}`)
+  rollDay(n); checkFeats(n)
+  n.queue.push({ kind: 'notice', title: `You are now ${me.given}`, text: `Generation ${n.generation}, age ${hy}. ${estate + E0.investments > 0 ? `Your share is $${(estate + E0.investments).toLocaleString()}` : 'There was no money left to share'}, and the family flat is always open to you. ${n.homes.length ? `You take over ${n.homes.map(h => h.name).join(' and ')}, free of any mortgage. ` : ''}${n.biz.length ? `${n.biz.map(b => b.name).join(' and ')} ${n.biz.length > 1 ? 'are' : 'is'} yours to run${l.will?.heir ? '' : ', though it wobbled with nobody named to take over'}. ` : ''}${E0.leftOut.length ? `${E0.leftOut.map(id => l.people.find(p => p.id === id)?.given).join(' and ')} felt left out, so be kind. ` : ''}${keepsake ? `On the shelf: ${l.me.given}’s ${keepsake.name.toLowerCase()}.` : ''}` })
   return n
 }
 export { heirsOf }

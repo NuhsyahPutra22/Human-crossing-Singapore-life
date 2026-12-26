@@ -11,7 +11,9 @@ export type Mode = 'cozy' | 'realistic' | 'sandbox' | 'challenge'
 export type HairStyle = 'short' | 'bob' | 'ponytail' | 'bun' | 'curly' | 'tudung' | 'songkok'
 export interface Look { skin: string; hair: string; style: HairStyle; top: string; bottom: string; glasses?: boolean }
 export type Rel = 'self' | 'mother' | 'father' | 'guardian' | 'grandmother' | 'grandfather' | 'sister' | 'brother' | 'niece' | 'nephew' | 'son' | 'daughter' | 'grandson' | 'granddaughter' | 'husband' | 'wife' | 'in-law' | 'aunt' | 'uncle' | 'cousin' | 'relative' | 'friend' | 'neighbour'
-export interface Person { id: string; given: string; sex: Sex; ageM: number; look: Look; rel: Rel; traits: string[]; bond: number; alive: boolean; job?: string; line?: string; unit?: boolean; parent?: string; spouse?: string; hh?: boolean; likes?: 'men' | 'women' | 'all'; taken?: boolean; interests?: string[]; kid?: Kid; wage?: number }
+export interface Person { id: string; given: string; sex: Sex; ageM: number; look: Look; rel: Rel; traits: string[]; bond: number; alive: boolean; job?: string; line?: string; unit?: boolean; parent?: string; spouse?: string; hh?: boolean; likes?: 'men' | 'women' | 'all'; taken?: boolean; interests?: string[]; kid?: Kid; wage?: number; wealth?: number }
+export interface Will { split: 'equal' | 'partner' | 'custom'; shares: Record<string, number>; charity: number; homes: Record<string, string>; biz: Record<string, string>; heir: string; heirloom: string; made: number }
+export interface Fun { stars: number; earned: number; day: number; quests: { id: string; n: number; done: boolean }[]; orbs: number[]; all: boolean; own: string[]; hat: string; pet: string; trail: string; count: Record<string, number>; news: string[] }
 export interface Kid { grade: number; joy: number; talent: string; fund: number; school: string; care: { food: number; clean: number; rest: number; cuddle: number }; jabs: number; other?: string; adopted?: boolean; left?: boolean }
 export interface Love { looking: 'men' | 'women' | 'all'; partner: string | null; stage: 'none' | 'dating' | 'engaged' | 'married' | 'separated'; trust: number; comm: number; tension: number; dates: number; since: number; last: number; met: string[] }
 export interface Wedding { venue: string; guests: number; outfit: string; left: number; cost: number }
@@ -34,7 +36,6 @@ export interface Econ { phase: PhaseId; left: number; news: string; price: Recor
 export interface Vehicle { id: string; type: string; coeLeft: number; bought: number; paid: number; cond: number; loan: number; monthly: number }
 export interface Licence { theory: boolean; lessons: { car: number; bike: number }; car: boolean; bike: boolean }
 export interface Drill { cls?: 'car' | 'bike'; test?: boolean; bumps?: number; kind: 'course' | 'nav' | 'drive'; targets: string[]; done: number }
-export interface Heir { id: string; name: string }
 export interface Life {
   v: 1; seed: number; mode: Mode; name: string; background: Background; culture: Culture; diet: Diet; surname: string
   me: Person; people: Person[]; needs: Needs; skills: Skills; school: School; job: Employment | null; retired: boolean
@@ -50,6 +51,7 @@ export interface Life {
   love: Love; wedding: Wedding | null; pregnancy: Pregnancy | null; trying: boolean; adoption: number | null; familyLeave: number; helper: boolean; meals: MealPlan; chores: Record<string, string>; along: boolean; support: number; selves: Record<string, any>; dated: string[]
   homes: Property[]; homeId: string; at: string; level: number; bto: Bto | null; btoTries: number
   status: Status; ns: Service; drill: Drill | null; cover: { health: boolean; life: boolean }; card: { limit: number; owed: number; full: boolean } | null; loan: { owed: number; monthly: number } | null; budget: number
+  will: Will | null; payFrom: number; downsize: { price: number; until: number } | null; bucket: string[]; album: string[]; trip: { id: string; found: string[] } | null; feats: { id: string; by: string; year: number }[]; heirlooms: { id: string; from: string }[]; fun: Fun
   scene: string; pos: [number, number]
 }
-export interface Ancestor { name: string; born: number; died: number; ageY: number; worth: number; job: string; service?: string; homes?: string[]; biz?: string[]; quals: string[]; happiness: number; community: number; earned: number }
+export interface Ancestor { name: string; born: number; died: number; ageY: number; worth: number; job: string; service?: string; homes?: string[]; biz?: string[]; quals: string[]; happiness: number; community: number; earned: number; id?: string; look?: Look; sex?: Sex; line?: string; heirloom?: string }

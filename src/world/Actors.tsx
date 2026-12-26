@@ -6,6 +6,8 @@ import { Person as Body, heightAt, type Motion } from './Person'
 import { ROOMS } from './rooms'
 import { HALF } from './town'
 import { CAMP, CAMP_HALF } from './camp'
+import { PADS } from './decor'
+import { TRAVEL } from '../config/travel'
 import { CITY_HALF, STOPS, TRACK, TRACK_HALF } from './city'
 import { VehicleBody } from './Vehicle'
 import { vehicleType } from '../config/transport'
@@ -16,17 +18,18 @@ import type { Box2 } from './kit'
 import { findPath } from './path'
 import { whereIs } from './schedule'
 import { live } from '../game/live'
-import { crash, busy, hitCheckpoint, mut, sleep, toast, useGame } from '../game/store'
+import { bounced, didJump, isOutdoor, walked, crash, busy, hitCheckpoint, mut, sleep, toast, useGame } from '../game/store'
 import { decayNeeds, years } from '../game/sim'
 import { PLACE_IN, activeSpots, suggest } from '../game/spots'
 import type { Life, Person } from '../game/types'
 import { textTexture } from './Scenery'
+import { sfx } from '../game/audio'
 
 const TURN = (a: number, b: number, t: number) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * t }
 export function walkSpeed(l: Life, riding: boolean) { const y = years(l.me.ageM); return riding ? 9.5 : l.me.ageM < 13 ? 1.7 : y < 4 ? 3 : y < 10 ? 4.6 : y < 60 ? 5.4 : y < 76 ? 4.4 : 3.3 }
 
 export function Player({ colliders, scene }: { colliders: Box2[]; scene: string }) {
-  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), me = useGame(s => s.life!.me), riding = useGame(s => s.riding), car = useGame(s => s.car), moto = car ? vehicleType(car).cls === 'bike' : false, tilt = useRef<THREE.Group>(null), { camera } = useThree()
+  const g = useRef<THREE.Group>(null), motion = useRef<Motion>({ speed: 0 }), me = useGame(s => s.life!.me), riding = useGame(s => s.riding), car = useGame(s => s.car), hat = useGame(s => s.life!.fun.hat), moto = car ? vehicleType(car).cls === 'bike' : false, tilt = useRef<THREE.Group>(null), { camera } = useThree()
   const look = useRef(new THREE.Vector3()), tick = useRef(0), dist = useRef(live.zoom)
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05), st = useGame.getState(), l = st.life; if (!l || !g.current) return
@@ -41,16 +44,26 @@ export function Player({ colliders, scene }: { colliders: Box2[]; scene: string 
       if (tilt.current) tilt.current.rotation.z = vt.cls === 'bike' ? live.steer * Math.min(1, live.speed / 8) * 0.42 : -live.steer * Math.min(1, live.speed / 12) * 0.05
     } else live.speed += (want - live.speed) * Math.min(1, dt * 11)
     if (!vt && !stop && n > 0.08) { const a = Math.atan2(ix, iz) + live.yaw; live.ry = TURN(live.ry, a, Math.min(1, dt * 12)); live.x += Math.sin(a) * live.speed * dt; live.z += Math.cos(a) * live.speed * dt }
+    // jumping, landing on low things, and trampolines
+    const outside = isOutdoor(scene) && scene !== 'lot', wasY = live.y; let floor = 0
+    if (vt) { live.y = 0; live.vy = 0 } else {
+      if (outside) for (const c of colliders) if (!c.ghost && (c.y1 ?? 3) <= live.y + 0.3 && (c.y1 ?? 3) > floor && Math.abs(live.x - c.x) < c.w / 2 + 0.2 && Math.abs(live.z - c.z) < c.d / 2 + 0.2) floor = c.y1!
+      if (live.jump && !stop && live.y <= floor + 0.02 && l.me.ageM >= 13) { live.vy = l.me.ageM > 70 * 12 ? 4.8 : 6.3; live.y = floor + 0.03; sfx('jump'); didJump() }
+      if (live.y > floor + 0.001 || live.vy > 0) { live.vy -= 16 * dt; live.y += live.vy * dt; if (live.y <= floor) { live.y = floor; live.vy = 0 } }
+      if (scene === 'town' && !stop && live.y < 0.2 && live.vy <= 0 && l.me.ageM >= 13 && !st.riding && PADS.some(p => Math.hypot(live.x - p[0], live.z - p[1]) < 1.1)) { live.vy = 12.4; live.y = 0.21; bounced() }
+    }
+    live.jump = false; live.air = live.y > floor + 0.15; motion.current.air = live.air
+    if (!vt && live.speed > 0.5 && !stop && (live.walked += live.speed * dt) > 25) { live.walked = 0; walked(25) }
     // push out of walls
-    const rad = scene === 'own' || scene === 'lot' ? 0.26 : vt ? (vt.cls === 'bike' ? 0.5 : 0.95) : 0.32, home = scene === 'own' || scene === 'lot' ? l.homes.find(h => h.id === l.at)?.plan : undefined, base = home ? l.level * FLOOR_H : 0, room = ROOMS[scene] ?? (scene === 'own' && home ? { w: home.w, d: home.d } : undefined), bx = room ? room.w / 2 - 0.35 : scene === 'lot' && home ? home.w / 2 + 8 : scene === 'city' ? CITY_HALF[0] : scene === 'track' ? TRACK_HALF[0] : scene === 'camp' ? CAMP_HALF[0] : HALF, bz = room ? room.d / 2 - 0.35 : scene === 'lot' && home ? home.d / 2 + 5 : scene === 'city' ? CITY_HALF[1] : scene === 'track' ? TRACK_HALF[1] : scene === 'camp' ? CAMP_HALF[1] : HALF - 6
-    for (const c of colliders) { if (c.ghost || (c.y0 ?? 0) > 1.6 || (c.y1 ?? 3) < 0.2) continue; const dx = live.x - c.x, dz = live.z - c.z, px = c.w / 2 + rad - Math.abs(dx), pz = c.d / 2 + rad - Math.abs(dz); if (px > 0 && pz > 0) { if (vt && Math.abs(live.speed) > 1) { live.speed *= -0.25; crash() } if (px < pz) live.x += Math.sign(dx || 1) * px; else live.z += Math.sign(dz || 1) * pz } }
+    const rad = scene === 'own' || scene === 'lot' ? 0.26 : vt ? (vt.cls === 'bike' ? 0.5 : 0.95) : 0.32, home = scene === 'own' || scene === 'lot' ? l.homes.find(h => h.id === l.at)?.plan : undefined, base = home ? l.level * FLOOR_H : 0, room = ROOMS[scene] ?? (scene === 'own' && home ? { w: home.w, d: home.d } : undefined), bx = room ? room.w / 2 - 0.35 : scene === 'lot' && home ? home.w / 2 + 8 : scene === 'trip' ? TRAVEL.half[0] : scene === 'city' ? CITY_HALF[0] : scene === 'track' ? TRACK_HALF[0] : scene === 'camp' ? CAMP_HALF[0] : HALF, bz = room ? room.d / 2 - 0.35 : scene === 'lot' && home ? home.d / 2 + 5 : scene === 'trip' ? TRAVEL.half[1] : scene === 'city' ? CITY_HALF[1] : scene === 'track' ? TRACK_HALF[1] : scene === 'camp' ? CAMP_HALF[1] : HALF - 6
+    for (const c of colliders) { if (c.ghost || (c.y0 ?? 0) > 1.6 + (outside ? live.y : 0) || (c.y1 ?? 3) < 0.2 || (outside && (c.y1 ?? 3) <= Math.max(live.y, wasY) + 0.3)) continue; const dx = live.x - c.x, dz = live.z - c.z, px = c.w / 2 + rad - Math.abs(dx), pz = c.d / 2 + rad - Math.abs(dz); if (px > 0 && pz > 0) { if (vt && Math.abs(live.speed) > 1) { live.speed *= -0.25; crash() } if (px < pz) live.x += Math.sign(dx || 1) * px; else live.z += Math.sign(dz || 1) * pz } }
     live.x = Math.max(-bx, Math.min(bx, live.x)); live.z = Math.max(-bz, Math.min(bz, live.z))
     const inHouse = scene === 'lot' && !!home && (l.level > 0 || insideAt(home, 0, live.x, live.z)); if (inHouse !== st.inHouse) useGame.setState({ inHouse })
-    g.current.position.set(live.x, base, live.z); g.current.rotation.y = live.ry; motion.current.speed = stop ? 0 : live.speed
+    g.current.position.set(live.x, base + live.y, live.z); g.current.rotation.y = live.ry; motion.current.speed = stop ? 0 : live.speed
     // camera
     const h = heightAt(l.me.ageM / 12), iso = st.cam === 'iso', inside = !!room || inHouse, pitch = iso ? 0.85 : home && inside ? Math.max(0.78, live.pitch) : inside ? Math.max(0.5, live.pitch) : live.pitch
     let d = (iso ? live.zoom * (inside ? 1.5 : 2.6) : live.zoom * (inside ? 1.05 : 1)) * (vt ? 1.3 : 1)
-    const tx = live.x, ty = base + h * 0.8 + 0.25, tz = live.z, cx = Math.sin(live.yaw) * Math.cos(pitch), cz = Math.cos(live.yaw) * Math.cos(pitch), cy = Math.sin(pitch)
+    const tx = live.x, ty = base + live.y * 0.85 + h * 0.8 + (inside ? 0.25 : 0.55), tz = live.z, cx = Math.sin(live.yaw) * Math.cos(pitch), cz = Math.cos(live.yaw) * Math.cos(pitch), cy = Math.sin(pitch)
     if (!inside) for (let s = 1; s < d; s += 0.5) { const x = tx + cx * s, y = ty + cy * s, z = tz + cz * s; const hit = colliders.find(c => c.w * c.d > 5 && y > (c.y0 ?? 0) - 0.2 && y < (c.y1 ?? 3) + 0.2 && Math.abs(x - c.x) < c.w / 2 + 0.3 && Math.abs(z - c.z) < c.d / 2 + 0.3); if (hit) { const leaves = hit.ghost && hit.w === hit.d; d = Math.max(leaves ? Math.min(d, 4.4) : 1.6, s - 0.6); break } }
     dist.current = live.snap || d < dist.current ? d : dist.current + (d - dist.current) * Math.min(1, dt * 4)
     const p = new THREE.Vector3(tx + cx * dist.current, ty + cy * dist.current, tz + cz * dist.current), t = new THREE.Vector3(tx, ty, tz)
@@ -62,12 +75,12 @@ export function Player({ colliders, scene }: { colliders: Box2[]; scene: string 
     if ((tick.current += dt) > 0.12) {
       tick.current = 0; let best: { id: string; label: string } | null = null, bd = 1e9
       for (const s of activeSpots(l)) { const q = Math.hypot(live.x - s.x, live.z - s.z); if (q < (s.r ?? 1.4) + 0.35 && q < bd) { const label = s.label(l); if (label) { bd = q; best = { id: s.id, label } } } }
-      if (!l.drill) for (const [id, q] of live.npcs) { const e = Math.hypot(live.x - q.x, live.z - q.z) + 0.25; if (e < 1.9 && e < bd) { const who = l.people.find(x => x.id === id); if (who) { bd = e; best = { id: 'npc:' + id, label: `Talk to ${who.given}` } } } }
+      if (!l.drill) for (const [id, q] of live.npcs) { const e = Math.hypot(live.x - q.x, live.z - q.z) + (scene === 'trip' ? 1.1 : 0.25); if (e < (scene === 'trip' ? 2.4 : 1.9) && e < bd) { const who = l.people.find(x => x.id === id); if (who) { bd = e; best = { id: 'npc:' + id, label: `Talk to ${who.given}` } } } }
       if (best?.id !== st.near?.id || best?.label !== st.near?.label) useGame.setState({ near: best })
     }
   })
   const branch = useGame(s => s.life!.ns.branch), suit = useGame(s => scene === 'wedding' ? OUTFITS.find(o => o.id === s.life!.wedding?.outfit)?.color ?? '#fbfaf5' : ''), look2 = useMemo(() => suit ? { ...me.look, top: suit, bottom: suit } : scene === 'camp' || scene === 'bunk' ? { ...me.look, top: me.look.style === 'tudung' ? '#3b4434' : BRANCHES[branch].color, bottom: '#3b4434' } : me.look, [me.look, scene, branch, suit])
-  return <group ref={g}>{car ? <group ref={tilt}>{moto && <Body look={look2} ageM={me.ageM} motion={motion} riding="moto" />}<VehicleBody id={car} /></group> : <Body look={look2} ageM={me.ageM} motion={motion} riding={riding} />}</group>
+  return <group ref={g}>{car ? <group ref={tilt}>{moto && <Body look={look2} ageM={me.ageM} motion={motion} riding="moto" />}<VehicleBody id={car} /></group> : <Body look={look2} ageM={me.ageM} motion={motion} riding={riding} hat={hat} />}</group>
 }
 
 function Npc({ p, grid, x, z, follow, wed, lag }: { p: Person; grid: Uint8Array | null; x: number; z: number; follow: boolean; wed: boolean; lag: number }) {
@@ -90,7 +103,7 @@ function Npc({ p, grid, x, z, follow, wed, lag }: { p: Person; grid: Uint8Array 
 export function Npcs({ grid, scene }: { grid: Uint8Array | null; scene: string }) {
   const l = useGame(s => s.life!), y = years(l.me.ageM)
   const minder = scene === 'town' && y < 7 ? l.people.find(p => p.alive && ['mother', 'father', 'grandmother', 'grandfather'].includes(p.rel)) : undefined
-  const base = ['own', 'lot'].includes(scene) ? l.level * FLOOR_H : 0, kids = scene === 'town' && l.along && y >= 18 ? l.people.filter(p => p.alive && p.hh && p.kid && p.ageM >= 12 && p.ageM < 132).slice(0, 3) : []
+  const base = ['own', 'lot'].includes(scene) ? l.level * FLOOR_H : 0, kids = scene === 'trip' ? l.along ? l.people.filter(p => p.alive && p.hh && p.ageM >= 12).slice(0, TRAVEL.familyMax - 1) : [] : scene === 'town' && l.along && y >= 18 ? l.people.filter(p => p.alive && p.hh && p.kid && p.ageM >= 12 && p.ageM < 132).slice(0, 3) : []
   return <group position-y={base}>{l.people.filter(p => p.alive).map(p => { const f = p === minder || kids.includes(p), w = whereIs(p, l); return f || w?.scene === scene ? <Npc key={p.id + scene + (f ? 'f' : '')} p={p} grid={grid} x={w?.x ?? 0} z={w?.z ?? 0} follow={f} wed={scene === 'wedding'} lag={Math.max(0, kids.indexOf(p)) * 0.8} /> : null })}</group>
 }
 

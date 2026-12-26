@@ -14,9 +14,11 @@ import { active } from './company'
 import { bizType } from '../config/business'
 import { enterBiz, workBiz, babyJab, checkup, climb, enterHome, goHome, homeThing, leaveHome, deliver, go, mut, rest, startHomework, startLesson, startMini, sickBay, startShift, startTraining, toast, useGame } from './store'
 import { sfx } from './audio'
+import { endTrip, snap, strokeCat, visitGrove } from './store'
+import { TRIPS, tripOf } from '../config/travel'
 export interface Spot { id: string; scene: string; x: number; z: number; r?: number; label: (l: Life) => string | null; run: (l: Life) => void }
 const open = (m: any) => useGame.setState({ modal: m }), age = (l: Life) => S.years(l.me.ageM)
-export const PLACE_IN: Record<string, Record<string, [number, number]>> = { town: PLACES, camp: CAMP, city: CITY, track: TRACK }
+export const PLACE_IN: Record<string, Record<string, [number, number]>> = { town: PLACES, camp: CAMP, city: CITY, track: TRACK, get trip() { const t = useGame.getState().life?.trip; return t ? Object.fromEntries(tripOf(t.id).spots.map((s, i) => ['p' + i, [s[1], s[2]] as [number, number]])) : {} } }
 const COLORS = ['#ff6b57', '#1f8f86', '#5a57c9', '#e0a800']
 /** Businesses with a shopfront in the estate, in unit order. */
 export const shopfronts = (l: Life) => active(l).filter(b => bizType(b.type).kind !== 'home').slice(0, 4).map((b, i) => ({ id: b.id, name: b.name, color: COLORS[i] }))
@@ -60,6 +62,7 @@ export const SPOTS: Spot[] = [
   at('plaza', l => S.eventNow(l) ? (l.joinedEvent ? `${S.eventNow(l)!.name}, already joined` : `Join ${S.eventNow(l)!.name}`) : 'Look around the plaza', l => S.eventNow(l) ? open({ t: 'plaza' }) : toast('Quiet today. Events are listed in your Calendar app'), 3),
   at('garden', () => 'Tend the garden', () => startMini({ kind: 'timing', title: 'Watering', hint: 'Stop the can in the green zone', ctx: 'garden', rounds: 3, cta: 'Pour' }), 2.2),
   at('fitness', l => age(l) < 6 ? 'Climb about' : 'Work out', () => startMini({ kind: 'timing', title: 'Fitness corner', hint: 'Keep the rhythm', ctx: 'fitness', rounds: 6, cta: 'Lift' }), 2.6), at('pond', () => 'Fish at the pond', () => startMini({ kind: 'timing', title: 'Fishing', hint: 'Strike when the float dips into the green', ctx: 'fishing', rounds: 3, cta: 'Strike' }), 1.8),
+  at('grove', () => 'Sit in the family grove', visitGrove, 2.6), at('cat', () => 'Stroke Kopi the cat', strokeCat, 3.4),
   at('bench', () => 'Sit and rest', () => { mut(l => { l.needs.stress = Math.max(0, l.needs.stress - 12); l.needs.energy = Math.min(100, l.needs.energy + 8); l.minute = Math.min(1430, l.minute + 20) }); toast('Otters. Three of them') }), at('bus', () => 'Take the bus', () => open({ t: 'bus' })),
   ...Object.keys(STALLS).map((id, i) => at('stall' + i, () => STALLS[id].name, () => open({ t: 'stall', id }), 1.7)),
   at('hawkerjob', l => workHere(l, 'hawkerjob') ? 'Start your shift' : jobAt(l, 'hawkerjob') ? 'Shift done for today' : null, l => workHere(l, 'hawkerjob') && shiftRun(l)),
@@ -90,8 +93,10 @@ export const SPOTS: Spot[] = [
     ...(sc === 'classroom' ? [inn(sc, 'cca', 5.4, -1, l => ['primary', 'secondary'].includes(l.school.stage) ? (l.school.cca ? 'CCA practice' : 'Join a CCA') : null, () => open({ t: 'cca' }), 1.6)] : []),
   ] }),
 ]
+const tripSpots = (id: string): Spot[] => [...TRIPS.find(t => t.id === id)!.spots.map(([name, x, z], i): Spot => ({ id: 'trip:p' + i, scene: 'trip', x, z, r: 2.6, label: l => l.trip?.found.includes('p' + i) ? null : `Photo: ${name}`, run: () => snap('p' + i) })), { id: 'trip:exit', scene: 'trip', x: 7.6, z: 11.6, r: 1.7, label: () => 'Head home', run: endTrip }]
 export function activeSpots(l: Life): Spot[] {
   if (l.scene === 'own' || l.scene === 'lot') return homeSpots(l)
+  if (l.scene === 'trip' && l.trip) return tripSpots(l.trip.id)
   const a = SPOTS.filter(s => s.scene === l.scene)
   if (l.delivery && l.scene === 'town') { const k = l.delivery.targets[l.delivery.done]; if (k) a.unshift({ id: 'parcel', scene: 'town', x: PLACES[k][0], z: PLACES[k][1], r: 2.4, label: () => 'Hand over the parcel', run: deliver }) }
   return a
@@ -100,6 +105,7 @@ export function activeSpots(l: Life): Spot[] {
 export function suggest(l: Life): { text: string; nav?: string } | null {
   const N = l.needs, y = age(l), stage = l.school.stage
   if (l.homes.some(h => !h.rented && !h.tenant && h.plan.levels[0].items.length) && l.homeId === 'family' && l.needs.hunger > 40 && l.ns.phase !== 'serving') return { text: 'Your new home is waiting. Move in with the Rumah app' }
+  if (l.scene === 'trip' && l.trip) { const i = tripOf(l.trip.id).spots.findIndex((_, n) => !l.trip!.found.includes('p' + n)); return i < 0 ? { text: 'Every photo taken! The way home is by the sign' } : { text: `Photo spots found: ${l.trip.found.length} of 5`, nav: 'p' + i } }
   if (l.scene === 'ward') return { text: 'Crawl to the doorway to go home' }
   if (['classroom', 'preschool', 'campus'].includes(l.scene) && l.school.stage !== 'none' && !l.school.attendedToday) return { text: 'Walk to the yellow desk to start class' }
   if (l.delivery) return { text: `Deliver parcel ${l.delivery.done + 1} of ${l.delivery.targets.length}` }
@@ -129,6 +135,7 @@ export function suggest(l: Life): { text: string; nav?: string } | null {
   if (S.eventNow(l) && !l.joinedEvent) return { text: `${S.eventNow(l)!.name} is on at the plaza`, nav: 'plaza' }
   if (l.school.homework && y >= 6) return { text: 'Homework is waiting on your desk', nav: homeNav(l) }
   if (y >= 17 && !l.job && !active(l).length && !mustServeFirst(l) && !l.retired && stage === 'none' && y < 65) return { text: 'Open the phone to find a job or a course' }
+  if (l.retired && !l.will && y >= 55) return { text: 'Write a will and plan ahead in the Legacy app' }
   if (N.fun < 45) return { text: 'You could use some fun. Try the playground or pond', nav: y < 14 ? 'playground' : 'pond' }
-  return { text: 'Free time. Explore, chat, or sleep to move on' }
+  return { text: l.fun.all ? 'Free time. Explore, chat, or sleep to move on' : 'Free time! Try today’s missions' }
 }

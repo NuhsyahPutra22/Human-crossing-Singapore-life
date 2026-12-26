@@ -7,6 +7,9 @@ import { EVENTS } from '../config/content'
 import { buildTown } from './town'
 import { buildCamp } from './camp'
 import { buildCity, buildTrack } from './city'
+import { buildTrip } from './trip'
+import { Buddy, Bustle, Orbs, SkyLife } from './Fun'
+import { TRAVEL, type TripId } from '../config/travel'
 import { shopfronts } from '../game/spots'
 import { Person as Body } from './Person'
 import { bizType } from '../config/business'
@@ -20,13 +23,15 @@ import { Markers, Npcs, Player } from './Actors'
 import { FlatHome, Lot } from './Homes'
 function Town() {
   const ev = useGame(s => { const e = eventNow(s.life!); return e ? EVENTS.indexOf(e) : -1 }), rain = useGame(s => s.life!.weather === 'rain')
-  const key = useGame(s => shopfronts(s.life!).map(x => x.name + '|' + x.color).join('~')), b = useMemo(() => buildTown(ev, key ? key.split('~').map(x => { const [name, color] = x.split('|'); return { name, color } }) : []), [ev, key]), grid = useMemo(() => makeGrid(b.colliders), [b])
-  return <><BuiltMesh b={b} /><TownLife />{rain && <Rain />}<Npcs grid={grid} scene="town" /><Player colliders={b.colliders} scene="town" /></>
+  const kin = useGame(s => s.life!.ancestors.map(a => a.name.split(' ')[0]).join('~')), key = useGame(s => shopfronts(s.life!).map(x => x.name + '|' + x.color).join('~')), b = useMemo(() => buildTown(ev, key ? key.split('~').map(x => { const [name, color] = x.split('|'); return { name, color } }) : [], kin ? kin.split('~') : []), [ev, key, kin]), grid = useMemo(() => makeGrid(b.colliders), [b])
+  return <><BuiltMesh b={b} /><TownLife /><Bustle /><SkyLife /><Orbs colliders={b.colliders} many />{rain && <Rain />}<Npcs grid={grid} scene="town" /><Player colliders={b.colliders} scene="town" /></>
 }
 let campCache: ReturnType<typeof buildCamp> | null = null
 function Camp() { const b = campCache ??= buildCamp(), grid = useMemo(() => makeGrid(b.colliders), [b]), rain = useGame(s => s.life!.weather === 'rain'); return <><BuiltMesh b={b} />{rain && <Rain />}<Npcs grid={grid} scene="camp" /><Player colliders={b.colliders} scene="camp" /></> }
+const tripCache: Record<string, ReturnType<typeof buildTrip>> = {}
+function Abroad() { const id = useGame(s => s.life!.trip?.id ?? 'beach') as TripId, b = tripCache[id] ??= buildTrip(id), rain = useGame(s => s.life!.weather === 'rain'); return <><BuiltMesh b={b} /><SkyLife /><Orbs colliders={b.colliders} half={[TRAVEL.half[0] - 2, TRAVEL.half[1] - 3]} />{(id === 'snow' || rain) && <Rain snow={id === 'snow'} />}<Npcs grid={null} scene="trip" /><Player colliders={b.colliders} scene="trip" /></> }
 const outCache: Record<string, ReturnType<typeof buildCity>> = {}
-function Outing({ id }: { id: 'city' | 'track' }) { const b = outCache[id] ??= id === 'city' ? buildCity() : buildTrack(), rain = useGame(s => s.life!.weather === 'rain'); return <><BuiltMesh b={b} />{rain && <Rain />}<Player colliders={b.colliders} scene={id} /></> }
+function Outing({ id }: { id: 'city' | 'track' }) { const b = outCache[id] ??= id === 'city' ? buildCity() : buildTrack(), rain = useGame(s => s.life!.weather === 'rain'); return <><BuiltMesh b={b} /><SkyLife />{rain && <Rain />}<Player colliders={b.colliders} scene={id} /></> }
 const SPOT_POS: Record<string, [number, number, number][]> = { bizfood: [[-1.2, -3.3, 0], [1.6, -3.3, 0], [3, -3.3, 0], [-3, -3.3, 0]], bizshop: [[3.6, -3, 0], [-3, 1.700, Math.PI], [-3, -2.900, Math.PI], [1.2, 0.2, 0]], bizoffice: [[-3.4, -1.500, Math.PI], [0.2, -1.500, Math.PI], [3.8, -1.500, Math.PI], [-3.4, 1.900, Math.PI]] }, GUEST: [number, number, number][] = [[-2.3, 2.3, 2.6], [1.3, 2.500, 3], [2.6, 3, 2.8], [-4.6, 2.600, 2]]
 const still = { current: { speed: 0 } }
 /** Staff at work and a few customers, as many as the business really draws. */
@@ -37,5 +42,5 @@ function Inside({ id }: { id: string }) {
 }
 export default function World() {
   const scene = useGame(s => s.life!.scene)
-  return <Canvas shadows flat dpr={[1, 1.75]} camera={{ fov: 50, near: 0.1, far: 220 }} gl={{ antialias: true, powerPreference: 'high-performance' }}><Sky inside={!isOutdoor(scene)} />{scene === 'town' ? <Town key="t" /> : scene === 'camp' ? <Camp key="c" /> : scene === 'city' || scene === 'track' ? <Outing key={scene} id={scene} /> : scene === 'own' ? <FlatHome key="o" /> : scene === 'lot' ? <Lot key="l" /> : <Inside key={scene} id={scene} />}<Markers /><AdaptiveDpr /></Canvas>
+  return <Canvas shadows flat dpr={[1, 1.75]} camera={{ fov: 50, near: 0.1, far: 220 }} gl={{ antialias: true, powerPreference: 'high-performance' }}><Sky inside={!isOutdoor(scene)} />{scene === 'town' ? <Town key="t" /> : scene === 'camp' ? <Camp key="c" /> : scene === 'city' || scene === 'track' ? <Outing key={scene} id={scene} /> : scene === 'trip' ? <Abroad key="trip" /> : scene === 'own' ? <FlatHome key="o" /> : scene === 'lot' ? <Lot key="l" /> : <Inside key={scene} id={scene} />}<Buddy key={'b' + scene} /><Markers /><AdaptiveDpr /></Canvas>
 }
