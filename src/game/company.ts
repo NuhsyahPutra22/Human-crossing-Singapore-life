@@ -4,24 +4,32 @@ import type { Business, Life, Staff } from './types'
 import { book, say, years } from './sim'
 import { randomGiven, randomLook } from './family'
 import { payOut } from './property'
+import { SITES, site } from '../config/districts'
 import { phase } from './wealth'
 import { clamp, pick, range, uid, type Rand } from './rng'
 const scale = (l: Life) => l.mode === 'sandbox' ? 0 : l.mode === 'cozy' ? 0.6 : 1
 export const active = (l: Life) => l.biz.filter(b => !b.closed)
 export const startCost = (l: Life, t: BizType) => Math.round((t.setup + t.licence + C.registration + t.rent * 2) * scale(l))
 export function openBlock(l: Life, t: BizType): string | null { if (years(l.me.ageM) < C.minAge) return `From age ${C.minAge}`; if (l.ns.phase === 'serving') return 'After your service'; if (active(l).length >= C.maxBusinesses) return `You already run ${C.maxBusinesses} businesses`; if (l.cash + l.savings < startCost(l, t)) return 'Not enough saved yet'; return null }
-export function openBiz(l: Life, typeId: string, name: string, extra: number, r: Rand): Business {
+/** Where each outlet is. Older saves had every outlet in Rintis. */
+export const sitesOf = (b: Business): string[] => { const s = b.sites ?? []; return Array.from({ length: b.outlets }, (_, i) => s[i] ?? 'town') }
+const kindOf = (b: Business) => bizType(b.type).kind
+export const pull = (b: Business) => { const k = kindOf(b); return k === 'home' ? 1 : sitesOf(b).reduce((s, x) => s + site(x)[k], 0) / b.outlets }
+export const rentAt = (b: Business) => kindOf(b) === 'home' ? 1 : sitesOf(b).reduce((s, x) => s + site(x).rent, 0) / b.outlets
+/** Units left to rent in a district. Each outlet of yours takes one. */
+export const unitsFree = (l: Life, id: string) => site(id).units - active(l).filter(b => kindOf(b) !== 'home').reduce((n, b) => n + (sitesOf(b).includes(id) ? 1 : 0), 0)
+export function openBiz(l: Life, typeId: string, name: string, extra: number, r: Rand, where = 'town'): Business {
   const t = bizType(typeId), cost = startCost(l, t); payOut(l, `Set up ${name}`, cost); if (extra > 0) payOut(l, `Capital for ${name}`, extra)
-  const b: Business = { id: uid(r), type: typeId, name, outlets: 1, cash: extra + (l.mode === 'sandbox' ? 50000 : 0), stock: Math.round(t.customers * 0.4), auto: true, supplier: 'steady', deal: 0, dealAt: -99, price: 1, ads: t.setup < 2000 ? 0 : 1, buzz: 26 + l.skills.social * 0.15, rating: 3.6, reviews: [], staff: [], books: [], opened: l.month, wait: t.kind === 'food' && l.mode !== 'sandbox' ? C.foodWait : 0, boost: 0, worked: false, size: 1, red: 0, year: 0, closed: false }
+  const b: Business = { id: uid(r), type: typeId, name, outlets: 1, cash: extra + (l.mode === 'sandbox' ? 50000 : 0), stock: Math.round(t.customers * 0.4), auto: true, supplier: 'steady', deal: 0, dealAt: -99, price: 1, ads: t.setup < 2000 ? 0 : 1, buzz: 26 + l.skills.social * 0.15, rating: 3.6, reviews: [], staff: [], books: [], opened: l.month, wait: t.kind === 'food' && l.mode !== 'sandbox' ? C.foodWait : 0, boost: 0, worked: false, size: 1, red: 0, year: 0, closed: false, sites: [where] }
   l.biz.push(b); say(l, `Opened ${name}`); return b
 }
 export const supplier = (b: Business) => SUPPLIERS.find(s => s.id === b.supplier)!
 export const goodsCost = (b: Business) => { const t = bizType(b.type); return t.ticket * t.goods * supplier(b).price * (1 - b.deal) }
 /** Expected customers next month if you can serve them all. */
-export function demand(l: Life, b: Business) { const t = bizType(b.type), season = t.kind === 'shop' || t.kind === 'home' || t.kind === 'food' ? ([0, 1, 2, 10, 11].includes(l.month % 12) ? 1.1 : 0.97) : 1; return Math.round(t.customers * b.outlets * b.size * (0.22 + b.buzz / 100 * 0.95) * (0.35 + b.rating / 5 * 0.85) * Math.max(0.15, 1 - (b.price - 1) * 1.9) * phase(l).demand * season) }
+export function demand(l: Life, b: Business) { const t = bizType(b.type), season = t.kind === 'shop' || t.kind === 'home' || t.kind === 'food' ? ([0, 1, 2, 10, 11].includes(l.month % 12) ? 1.1 : 0.97) : 1; return Math.round(t.customers * b.outlets * b.size * (0.22 + b.buzz / 100 * 0.95) * (0.35 + b.rating / 5 * 0.85) * Math.max(0.15, 1 - (b.price - 1) * 1.9) * phase(l).demand * season * pull(b)) }
 export const capacity = (l: Life, b: Business) => { const t = bizType(b.type), team = b.staff.reduce((s, p) => s + 0.6 + p.skill / 180 + (p.mood - 60) / 400, 0), me = l.job && !l.job.partTime ? 0.35 : 1 / Math.max(1, active(l).length); return Math.round(t.capacity * (team + me * (0.75 + l.skills[t.skill] / 250 + b.boost * 0.35))) }
 export const payroll = (b: Business) => b.staff.reduce((s, p) => s + p.wage * (1 + C.employerCpf), 0)
-export const bizRent = (l: Life, b: Business) => bizType(b.type).rent * b.outlets * scale(l)
+export const bizRent = (l: Life, b: Business) => bizType(b.type).rent * b.outlets * scale(l) * rentAt(b)
 export function forecast(l: Life, b: Business) { const t = bizType(b.type), served = Math.min(demand(l, b), capacity(l, b)), sales = served * t.ticket * b.price, goods = served * goodsCost(b), other = sales * C.utilities + CAMPAIGNS[b.ads].cost * b.outlets * (scale(l) || 1); return { served, sales, goods, pay: payroll(b), rent: bizRent(l, b), other, profit: Math.round(sales - goods - payroll(b) - bizRent(l, b) - other) } }
 export const recentProfit = (b: Business) => { const x = b.books.slice(0, 6); return x.length ? x.reduce((s, m) => s + m.profit, 0) / x.length : 0 }
 export const bizValue = (b: Business) => b.closed ? 0 : Math.round(Math.max(bizType(b.type).setup * 0.2 * b.outlets, recentProfit(b) * C.saleMonths) + b.cash)
@@ -30,7 +38,7 @@ export function applicants(l: Life, b: Business, r: Rand): Staff[] { const t = b
 export function hireStaff(b: Business, s: Staff) { b.staff.push(s) }
 export const expandCost = (l: Life, b: Business) => Math.round((bizType(b.type).setup * C.expansion + bizType(b.type).rent * 2) * scale(l))
 export function expandBlock(l: Life, b: Business): string | null { const t = bizType(b.type); if (b.outlets >= C.maxOutlets) return 'You are at the largest size'; if (l.month - b.opened < 6) return 'After your first six months'; if (b.rating < 3.7) return 'Get your rating to 3.7 first'; if (b.cash < expandCost(l, b)) return `Needs $${expandCost(l, b).toLocaleString()} in the business account`; void t; return null }
-export function expand(l: Life, b: Business) { b.cash -= expandCost(l, b); b.outlets++; b.buzz = clamp(b.buzz + 6); say(l, `${b.name} opened outlet number ${b.outlets}`) }
+export function expand(l: Life, b: Business, where = 'town') { b.cash -= expandCost(l, b); b.sites = [...sitesOf(b), where]; b.outlets++; b.buzz = clamp(b.buzz + 6); say(l, `${b.name} opened outlet number ${b.outlets}${kindOf(b) === 'home' ? '' : `, in ${site(where).name}`}`) }
 export function dealChance(l: Life, b: Business, ask: number) { return clamp(0.92 - ask * 5.2 + l.skills.social / 260 + Math.min(0.2, b.books.length / 60) + (b.outlets - 1) * 0.05, 0.04, 0.97) }
 export function draw(l: Life, b: Business, amt: number) { const a = amt > 0 ? Math.min(amt, Math.max(0, b.cash)) : -Math.min(-amt, Math.max(0, l.cash)); if (!a) return; b.cash -= a; book(l, a > 0 ? `Paid to you by ${b.name}` : `Put into ${b.name}`, a) }
 export function sellBiz(l: Life, id: string) { const b = l.biz.find(x => x.id === id)!, v = bizValue(b); b.closed = true; book(l, v >= 0 ? `Sold ${b.name}` : `Closed ${b.name}, debts paid`, v); b.cash = 0; b.staff = []; say(l, v >= 0 ? `Sold ${b.name} for $${v.toLocaleString()}` : `Closed ${b.name}`) }
@@ -56,4 +64,4 @@ export function bizMonth(l: Life, r: Rand, auto: boolean) {
   }
 }
 export const staffNeeded = (l: Life, b: Business) => Math.max(0, Math.ceil((demand(l, b) - capacity(l, b)) / (bizType(b.type).capacity * 0.9)))
-export { BIZ }
+export { BIZ, SITES }

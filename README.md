@@ -1,4 +1,4 @@
-# Human Crossing: Singapore Life
+# Town Life
 
 A cozy 3D multigenerational life sim. React, TypeScript, Vite, Three.js, React Three Fiber, Drei, Zustand, Tailwind CSS and IndexedDB. No server is needed yet.
 
@@ -24,15 +24,21 @@ npm run build:single   # one portable HTML file in dist-single/
 - `src/config/legacy.ts`, `src/game/legacy.ts`: retirement, wills, settling an estate, heirlooms and family achievements. `src/ui/Legacy.tsx` is the Legacy app.
 - `src/config/fun.ts`, `src/game/fun.ts`: daily missions, stars and dress-up. `src/world/Fun.tsx` and `decor.ts` hold stars, pets, trampolines, traffic and town decorations.
 - `src/config/travel.ts`, `src/world/trip.ts`: the four holiday places.
+- `src/config/districts.ts`, `src/world/districts.ts`: Lorong Cempaka, Pulau Angsa and Sky Garden, and how each suits a business.
+- `src/config/market.ts`, `src/game/market.ts`: making goods, daily prices and market stalls.
+- `src/net/`: online rooms. `protocol.ts` checks every message, `room.ts` connects players.
 - `src/config/roadmap.ts`: what the in-game "Coming next" app lists as not built.
 - `src/game/`: simulation (`sim.ts`, `family.ts`), actions (`store.ts`), interactions (`spots.ts`), saves (`save.ts`).
 - `src/world/`: town, interiors, characters, neighbours and pathfinding. All models are procedural.
 - `src/ui/`: HUD, phone, mini-games, cards and title screens.
 
 ## Built
-Phases 1 to 7. Characters have voices (`src/game/voice.ts`): the browser's speech engine when it has one, a synthesised murmur when it does not.
+Phases 1 to 8. Characters have voices (`src/game/voice.ts`): the browser's speech engine when it has one, a synthesised murmur when it does not.
+
+## Online play
+Friends join with a five-letter code. Browsers connect directly with WebRTC through [PeerJS](https://peerjs.com), which uses its free public matching service by default, so no setup is needed. That service has no uptime promise. To run your own, start `npx peerjs --port 9000` on a server and set `VITE_PEER_HOST`, `VITE_PEER_PORT`, `VITE_PEER_PATH` and `VITE_PEER_SECURE`. Each player keeps their own save. The seller's browser confirms each sale. Rooms are for people who trust each other, not for strangers.
 
 ## Not built
-Extra districts, multiplayer, Supabase cloud saves.
+Cloud saves, homes in the new districts, public towns with strangers.
 
 All money is virtual. The rules are simplified for play and are not financial advice.

@@ -1,4 +1,5 @@
-/** Three save slots in IndexedDB, with an in-memory fallback when the browser blocks storage. */
+/** The database keeps the game's first name, 'human-crossing', so lives saved before the rename still load.
+ * Three save slots in IndexedDB, with an in-memory fallback when the browser blocks storage. */
 import type { Life } from './types'
 const memory = new Map<number, Life>()
 export let persistent = true

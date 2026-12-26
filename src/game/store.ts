@@ -31,13 +31,16 @@ import { earn, track, unlock } from './fun'
 import { checkBucket, checkFeats, distantCousin, signWill, topUp } from './legacy'
 import { FUN, UNLOCKS } from '../config/fun'
 import { LEGACY, SILVER } from '../config/legacy'
+import { DISTRICTS, districtOf } from '../config/districts'
+import { makeOf } from '../config/market'
+import * as K from './market'
 import { TRAVEL, tripOf } from '../config/travel'
 import { ROOMS } from '../world/rooms'
 import { PLACES } from '../world/town'
 import { saveLife } from './save'
 import { sfx } from './audio'
 
-export type Modal = null | { t: 'stall'; id: string } | { t: 'talk'; id: string } | { t: 'phone'; app?: string } | { t: 'mrt' | 'taxi' | 'drive' | 'shop' | 'cook' | 'sleep' | 'bus' | 'cca' | 'clinic' | 'club' | 'bag' | 'plaza' }
+export type Modal = null | { t: 'stall'; id: string } | { t: 'talk'; id: string } | { t: 'phone'; app?: string } | { t: 'mrt' | 'taxi' | 'drive' | 'shop' | 'cook' | 'sleep' | 'bus' | 'cca' | 'clinic' | 'club' | 'bag' | 'plaza' | 'market' }
 export interface Mini { kind: 'quiz' | 'timing' | 'memory' | 'order' | 'change' | 'sequence' | 'command' | 'spot' | 'route' | 'vows'; title: string; hint: string; ctx: string; questions?: Question[]; orders?: { name: string; parts: string[] }[]; spots?: SpotRound[]; rounds?: number; cta?: string; exam?: boolean }
 export interface Deco { item: string; x: number; z: number; rot: number; from?: string }
 interface State {
@@ -59,10 +62,10 @@ export async function save(quiet = true) { const { life, slot } = get(); if (!li
 export function begin(slot: number, old: Life) { const life = upgrade(old); set({ screen: 'play', slot, life, modal: null, mini: null, near: null, speed: 1, nav: null, deco: null, builder: null, inHouse: false, riding: false, car: null }); place(life.pos[0], life.pos[1]); live.yaw = 0; live.ry = Math.PI; live.clock = life.minute; void save() }
 export function toTitle() { void save(); set({ screen: 'title', life: null, modal: null, mini: null, near: null }) }
 function place(x: number, z: number) { live.x = x; live.z = z; live.speed = 0; live.snap = true; live.npcs.clear(); live.y = 0; live.vy = 0 }
-export const isOutdoor = (s: string) => ['town', 'camp', 'lot', 'city', 'track', 'trip'].includes(s)
+export const isOutdoor = (s: string) => ['town', 'camp', 'lot', 'city', 'track', 'trip', 'cempaka', 'angsa', 'orchard'].includes(s)
 export function go(scene: string, at?: [number, number]) {
-  sfx('door'); hush(); const p = at ?? ROOMS[scene]?.entry ?? (scene === 'camp' ? CAMP.gate : scene === 'city' ? CITY.mrt : scene === 'track' ? TRACK.mrt : scene === 'trip' ? [0, 9] : PLACES.home)
-  mut(l => { l.scene = scene; l.pos = p }); place(p[0], p[1]); const out = isOutdoor(scene); live.ry = out ? 0 : Math.PI; if (scene !== 'own' && scene !== 'lot') set({ inHouse: false }); live.yaw = scene === 'town' && p[1] > 30 ? Math.PI : scene === 'camp' && p[0] < -28 ? -Math.PI / 2 : scene === 'track' ? Math.PI * 0.1 : 0
+  sfx('door'); hush(); const p = at ?? ROOMS[scene]?.entry ?? (scene === 'camp' ? CAMP.gate : scene === 'city' ? CITY.mrt : scene === 'track' ? TRACK.mrt : scene === 'trip' ? [0, 9] : districtOf(scene)?.at.mrt ?? PLACES.home)
+  mut(l => { l.scene = scene; l.pos = p; if (districtOf(scene)) { track(l, 'district'); if (!l.visited.includes(scene)) { l.visited.push(scene); earn(l, 5); l.fun.news.push(`New place: ${districtOf(scene)!.name}. +5 stars`) } } }); place(p[0], p[1]); const out = isOutdoor(scene); live.ry = out ? 0 : Math.PI; if (scene !== 'own' && scene !== 'lot') set({ inHouse: false }); live.yaw = scene === 'town' && p[1] > 30 ? Math.PI : scene === 'camp' && p[0] < -28 ? -Math.PI / 2 : scene === 'track' ? Math.PI * 0.1 : districtOf(scene) && at === undefined || districtOf(scene) && p === districtOf(scene)!.at.mrt ? -Math.PI / 2 : 0
   set(s => ({ near: null, riding: false, car: null, fade: s.fade + 1 }))
 }
 const spend = (l: Life, text: string, amt: number) => { if (S.years(l.me.ageM) < 7 && l.cash < amt) { const k = Math.min(l.house.savings, amt); l.house.savings -= k; return true } if (l.cash < amt) { if (l.card && l.card.limit - l.card.owed >= amt) { l.card.owed += amt; l.ledger.unshift({ m: l.month, text: text + ' (card)', amt: -amt }); return true } return false } S.book(l, text, -amt); return true }
@@ -117,6 +120,8 @@ export function finishMini(score: number) {
   mut(l => {
     const sk = l.skills; track(l, 'mini'); if (score >= 0.8) track(l, 'ace'); if (['fishing', 'garden', 'perform', 'volunteer', 'fitness', 'swing'].includes(ctx)) track(l, ctx)
     switch (ctx) {
+      case 'market': { const x = K.sell(l, arg, stallPrices, score); extra = x.n ? `Sold ${x.n} for $${x.total.toFixed(2)}` : 'Nobody bit today. Try kinder prices'; lastSale = x; pass(l, 120, 'rest'); break }
+      case 'act': { const a = districtOf(arg)!.acts.find(q => q.id === arg2)!; track(l, 'outing'); bump(l, 'fun', a.fun * (0.6 + score * 0.6)); bump(l, 'stress', -a.calm); sk[a.skill] = clamp(sk[a.skill] + 1.5 + score * 2); for (const p of l.people) if (p.alive && p.hh && l.along) p.bond = clamp(p.bond + 1.5); extra = score >= 0.4 ? a.done : 'Tricky! It gets easier with practice'; pass(l, 60, 'rest'); break }
       case 'silver': { const a = SILVER.find(x => x.id === arg)!; track(l, arg); bump(l, 'fun', 12 + score * 12); bump(l, 'stress', -14); if (arg === 'taichi') { bump(l, 'health', 8); sk.fitness = clamp(sk.fitness + 1.5) } if (arg === 'kakis') l.people.forEach(p => { if (p.rel === 'friend' || p.rel === 'neighbour') p.bond = clamp(p.bond + 6) }); if (arg === 'grandkid') { const k = l.people.filter(p => p.alive && ['grandson', 'granddaughter'].includes(p.rel) && p.ageM >= 24).sort((x, y) => x.bond - y.bond)[0]; if (k) { k.bond = clamp(k.bond + 12); extra = `${k.given} asks when you can do this again` } } if (arg === 'mentor') { l.community += 5; sk.social = clamp(sk.social + 1.5) } if (arg === 'choir') { sk.creativity = clamp(sk.creativity + 3); l.community += 1 } checkBucket(l); extra ||= `${a.name}: a lovely ${l.minute < 720 ? 'morning' : 'afternoon'}`; pass(l, 90, 'rest'); break }
       case 'lesson': { const child = S.years(l.me.ageM) < 17; S.recordLesson(l, score); bump(l, 'stress', 6); bump(l, 'energy', -14); bump(l, 'hunger', -18); l.minute = Math.max(l.minute, child ? 13.5 * 60 : l.minute + 180); l.people.forEach(p => { if (p.rel === 'friend') p.bond = clamp(p.bond + 1.5) }); break }
       case 'homework': l.school.homework = false; l.school.avg = clamp(l.school.avg + score * 2.4); sk.knowledge = clamp(sk.knowledge + 1); bump(l, 'stress', 4); pass(l, 60); break
@@ -268,7 +273,7 @@ export function switchMember(id: string) { mut(l => F.switchTo(l, id, R)); const
 
 // ---------- businesses ----------
 const biz = (id: string, f: (l: Life, b: Life['biz'][number]) => void) => mut(l => { const b = l.biz.find(x => x.id === id); if (b) f(l, b) })
-export function startBiz(type: string, name: string, extra: number) { const l = get().life!, t = bizType(type); if (C.openBlock(l, t)) return; mut(x => { C.openBiz(x, type, name, extra, R) }); sfx('party'); void save(); toast(`${name} is registered`) }
+export function startBiz(type: string, name: string, extra: number, where = 'town') { const l = get().life!, t = bizType(type); if (C.openBlock(l, t)) return; mut(x => { C.openBiz(x, type, name, extra, R, where) }); sfx('party'); void save(); toast(`${name} is registered`) }
 export function tuneBiz(id: string, p: Partial<Pick<Life['biz'][number], 'price' | 'ads' | 'auto' | 'supplier' | 'name'>>) { biz(id, (_, b) => { if (p.supplier && p.supplier !== b.supplier) { b.deal = 0; b.dealAt = -99 } Object.assign(b, p) }) }
 export function bizMoney(id: string, amt: number) { biz(id, (l, b) => C.draw(l, b, amt)); sfx('coin') }
 export function stockUp(id: string, n: number) { let ok = false; biz(id, (_, b) => { ok = C.restock(b, n) }); sfx(ok ? 'coin' : 'bad'); if (!ok) toast('Not enough in the business account') }
@@ -279,17 +284,17 @@ export function staffPool(l: Life, b: Life['biz'][number]) { const k = `${b.id}:
 export function staffPay(id: string, sid: string, d: number) { biz(id, (_, b) => { const s = b.staff.find(x => x.id === sid)!; s.wage = Math.max(400, s.wage + d); s.mood = clamp(s.mood + Math.sign(d) * 4) }) }
 export function letGo(id: string, sid: string) { biz(id, (_, b) => { const s = b.staff.find(x => x.id === sid)!; b.cash -= s.wage; b.staff = b.staff.filter(x => x !== s); b.staff.forEach(x => { x.mood = clamp(x.mood - 5) }) }) }
 export function haggle(id: string, ask: number): boolean { let ok = false; biz(id, (l, b) => { ok = R() < C.dealChance(l, b, ask); b.dealAt = l.month; if (ok) b.deal = Math.max(b.deal, ask); l.skills.social = clamp(l.skills.social + 0.8) }); sfx(ok ? 'good' : 'bad'); return ok }
-export function growBiz(id: string) { biz(id, (l, b) => { if (!C.expandBlock(l, b)) C.expand(l, b) }); sfx('party') }
+export function growBiz(id: string, where = 'town') { biz(id, (l, b) => { if (!C.expandBlock(l, b)) C.expand(l, b, where) }); sfx('party') }
 export function leaveBiz(id: string) { mut(l => C.sellBiz(l, id)); const l = get().life!; if (l.scene.startsWith('biz') && l.at === id) go('town', PLACES.unit0); sfx('coin'); void save() }
 export function workBiz(id: string) { const l = get().life!, b = l.biz.find(x => x.id === id)!; if (b.worked) return toast('You have done your part today'); if (b.wait) return toast('Waiting for the food licence'); if (l.minute > 20 * 60) return toast('Too late to start today'); startMini({ ...buildShift(bizType(b.type).mini), title: b.name, ctx: 'biz:' + id }) }
-export function enterBiz(id: string) { const b = get().life!.biz.find(x => x.id === id)!, kind = bizType(b.type).kind; mut(l => { l.at = id }); set({ modal: null }); go(kind === 'food' ? 'bizfood' : kind === 'shop' ? 'bizshop' : 'bizoffice') }
+export function enterBiz(id: string) { const b = get().life!.biz.find(x => x.id === id)!, kind = bizType(b.type).kind; mut(l => { l.at = id; if (isOutdoor(l.scene)) l.door = { scene: l.scene, pos: [live.x, live.z] } }); set({ modal: null }); go(kind === 'food' ? 'bizfood' : kind === 'shop' ? 'bizshop' : 'bizoffice') }
 // ---------- investments ----------
 export function trade(id: string, amt: number) { let ok = false; mut(l => { ok = M.invest(l, id, amt) }); sfx(ok ? 'coin' : 'bad'); if (!ok) toast(amt > 0 ? 'Not enough cash, or below the $50 minimum' : 'Nothing to sell') }
 // ---------- getting around ----------
 export function setPass(on: boolean) { mut(l => { l.pass = on }) }
 export const farFare = (l: Life) => M.freeRide(l) ? 0 : TRANSPORT.mrt[M.fareKind(l)]
 export function rideTo(scene: string, spot?: [number, number], how: 'mrt' | 'taxi' = 'mrt') { const l = get().life!, from = l.scene, cost = how === 'mrt' ? farFare(l) : TRANSPORT.taxi.flag + (scene === from ? TRANSPORT.taxi.town : TRANSPORT.taxi.far); if (l.cash < cost) return toast('Not enough for the fare'); mut(x => { if (cost) S.book(x, how === 'mrt' ? 'MRT fare' : 'Taxi fare', -cost); pass(x, how === 'mrt' ? 25 : scene === from ? 6 : 14, 'rest'); if (how === 'mrt') x.needs.stress = clamp(x.needs.stress + 1) }); set({ modal: null }); go(scene, spot); live.clock = get().life!.minute }
-export function getIn(type: string) { const l = get().life!; if (!['town', 'lot', 'city'].includes(l.scene)) return toast('Bring it out when you are outdoors'); live.speed = 0; live.steer = 0; set({ car: type, riding: false, modal: null, near: null }); sfx('door') }
+export function getIn(type: string) { const l = get().life!; if (!['town', 'lot', 'city', 'orchard'].includes(l.scene)) return toast('Bring it out when you are outdoors'); live.speed = 0; live.steer = 0; set({ car: type, riding: false, modal: null, near: null }); sfx('door') }
 export function getOut() { live.speed = 0; set({ car: null }); sfx('door') }
 export function driveTo(scene: string, spot?: [number, number]) { const c = get().car; mut(l => pass(l, 12, 'rest')); set({ modal: null }); go(scene, spot); set({ car: c }); live.clock = get().life!.minute }
 export function theoryTest() { startMini({ kind: 'quiz', title: 'Driving theory test', hint: 'Six questions. Get at least five right', ctx: 'theory', exam: true, questions: quiz(ROAD_RULES, 6) }) }
@@ -330,3 +335,13 @@ export function retirementTopUp(a: number) { let n = 0; mut(l => { n = topUp(l, 
 export function sign(w: Parameters<typeof signWill>[1]) { let ok = false; mut(l => { ok = signWill(l, w); checkFeats(l); checkBucket(l) }); sfx(ok ? 'good' : 'bad'); toast(ok ? 'Signed and witnessed' : 'Not enough cash for the fee'); void save(); return ok }
 export function letLead(id: string) { if (!F.canSwitch(get().life!, get().life!.people.find(p => p.id === id))) return toast('Finish what you are doing first'); switchMember(id) }
 export function callCousin() { let id = ''; mut(l => { id = distantCousin(l, R).id }); continueAs(id) }
+
+// ---------- districts and the community market ----------
+let stallPrices: Record<string, number> = {}
+export let lastSale: ReturnType<typeof K.sell> | null = null
+export function doAct(area: string, id: string) { const a = districtOf(area)!.acts.find(x => x.id === id)!, l = get().life!; if (S.years(l.me.ageM) < 4) return toast('A bit older first'); if (l.minute > 21 * 60) return toast('Closed for the night'); if (a.cost) { let ok = false; mut(x => { ok = spend(x, a.name, a.cost) }); if (!ok) return toast(`It costs $${a.cost}`); sfx('coin') } startMini({ kind: a.kind, title: a.name, hint: a.hint, ctx: `act:${area}:${id}`, rounds: a.rounds, cta: a.cta }) }
+export function mazeBell() { const l = get().life!, key = 'maze' + l.day; if (l.seen.includes(key)) return toast('Ding! You found it again'); mut(x => { x.seen = x.seen.filter(s => !s.startsWith('maze')); x.seen.push(key); earn(x, 8); track(x, 'outing'); bump(x, 'fun', 15) }); sfx('gold'); toast('Ding! You solved the maze. +8 stars') }
+export function makeGoods(id: string) { let n = 0; mut(l => { n = K.make(l, id); if (n) pass(l, makeOf(id).minutes, 'rest') }); sfx(n ? 'good' : 'bad'); if (n) toast(`You made ${n} ${makeOf(id).name.toLowerCase()}`); live.clock = get().life!.minute }
+export function openStall(area: string, prices: Record<string, number>) { const l = get().life!; if (l.marketDay === l.day) return toast('One market a day. Come back tomorrow'); if (l.minute > 20.5 * 60) return toast('The market is packing up'); let ok = false; mut(x => { ok = spend(x, 'Market pitch', x.mode === 'sandbox' ? 0 : 10) }); if (!ok) return toast('The pitch costs $10'); stallPrices = prices; startMini({ ...buildShift('change'), title: 'Your market stall', hint: 'Give the right change to keep the queue moving', ctx: 'market:' + area }) }
+export function buyGoods(area: string, key: string) { let ok = false; mut(l => { ok = K.buyFrom(l, area, key) }); sfx(ok ? 'coin' : 'bad'); if (!ok) toast('Not enough cash for that') }
+export { DISTRICTS }

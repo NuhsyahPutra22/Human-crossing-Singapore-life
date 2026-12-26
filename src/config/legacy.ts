@@ -52,6 +52,8 @@ export const FEATS = (H: { worth: (l: Life) => number; ready: (l: Life) => numbe
   { id: 'gen2', name: 'The story goes on', note: 'Reach generation 2', pts: 10, ok: l => l.generation >= 2 },
   { id: 'gen3', name: 'Three generations', note: 'Reach generation 3', pts: 25, ok: l => l.generation >= 3 },
   { id: 'gen5', name: 'Family of the estate', note: 'Reach generation 5', pts: 50, ok: l => l.generation >= 5 },
+  { id: 'island', name: 'Round the island', note: 'Visit all three new districts', pts: 15, ok: l => l.visited.length >= 3 }, { id: 'hawk', name: 'Known at the market', note: 'Sell 100 things you made or traded', pts: 20, ok: l => (l.fun.sold ?? 0) >= 100 },
+  { id: 'empire', name: 'On every corner', note: 'Have branches in 3 districts', pts: 30, ok: l => new Set(l.biz.filter(b => !b.closed).flatMap(b => b.sites ?? [])).size >= 3 },
   { id: 'shelf', name: 'A crowded shelf', note: 'Collect 4 family heirlooms', pts: 25, ok: l => l.heirlooms.length >= 4 },
   { id: 'hundred', name: 'A letter for 100', note: 'Live to 100', pts: 25, ok: l => l.me.ageM >= 1200 },
 ]

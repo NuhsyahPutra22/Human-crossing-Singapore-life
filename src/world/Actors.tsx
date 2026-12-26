@@ -8,6 +8,7 @@ import { HALF } from './town'
 import { CAMP, CAMP_HALF } from './camp'
 import { PADS } from './decor'
 import { TRAVEL } from '../config/travel'
+import { districtOf } from '../config/districts'
 import { CITY_HALF, STOPS, TRACK, TRACK_HALF } from './city'
 import { VehicleBody } from './Vehicle'
 import { vehicleType } from '../config/transport'
@@ -55,7 +56,7 @@ export function Player({ colliders, scene }: { colliders: Box2[]; scene: string 
     live.jump = false; live.air = live.y > floor + 0.15; motion.current.air = live.air
     if (!vt && live.speed > 0.5 && !stop && (live.walked += live.speed * dt) > 25) { live.walked = 0; walked(25) }
     // push out of walls
-    const rad = scene === 'own' || scene === 'lot' ? 0.26 : vt ? (vt.cls === 'bike' ? 0.5 : 0.95) : 0.32, home = scene === 'own' || scene === 'lot' ? l.homes.find(h => h.id === l.at)?.plan : undefined, base = home ? l.level * FLOOR_H : 0, room = ROOMS[scene] ?? (scene === 'own' && home ? { w: home.w, d: home.d } : undefined), bx = room ? room.w / 2 - 0.35 : scene === 'lot' && home ? home.w / 2 + 8 : scene === 'trip' ? TRAVEL.half[0] : scene === 'city' ? CITY_HALF[0] : scene === 'track' ? TRACK_HALF[0] : scene === 'camp' ? CAMP_HALF[0] : HALF, bz = room ? room.d / 2 - 0.35 : scene === 'lot' && home ? home.d / 2 + 5 : scene === 'trip' ? TRAVEL.half[1] : scene === 'city' ? CITY_HALF[1] : scene === 'track' ? TRACK_HALF[1] : scene === 'camp' ? CAMP_HALF[1] : HALF - 6
+    const rad = scene === 'own' || scene === 'lot' ? 0.26 : vt ? (vt.cls === 'bike' ? 0.5 : 0.95) : 0.32, home = scene === 'own' || scene === 'lot' ? l.homes.find(h => h.id === l.at)?.plan : undefined, base = home ? l.level * FLOOR_H : 0, room = ROOMS[scene] ?? (scene === 'own' && home ? { w: home.w, d: home.d } : undefined), bx = room ? room.w / 2 - 0.35 : scene === 'lot' && home ? home.w / 2 + 8 : districtOf(scene) ? districtOf(scene)!.half[0] : scene === 'trip' ? TRAVEL.half[0] : scene === 'city' ? CITY_HALF[0] : scene === 'track' ? TRACK_HALF[0] : scene === 'camp' ? CAMP_HALF[0] : HALF, bz = room ? room.d / 2 - 0.35 : scene === 'lot' && home ? home.d / 2 + 5 : districtOf(scene) ? districtOf(scene)!.half[1] : scene === 'trip' ? TRAVEL.half[1] : scene === 'city' ? CITY_HALF[1] : scene === 'track' ? TRACK_HALF[1] : scene === 'camp' ? CAMP_HALF[1] : HALF - 6
     for (const c of colliders) { if (c.ghost || (c.y0 ?? 0) > 1.6 + (outside ? live.y : 0) || (c.y1 ?? 3) < 0.2 || (outside && (c.y1 ?? 3) <= Math.max(live.y, wasY) + 0.3)) continue; const dx = live.x - c.x, dz = live.z - c.z, px = c.w / 2 + rad - Math.abs(dx), pz = c.d / 2 + rad - Math.abs(dz); if (px > 0 && pz > 0) { if (vt && Math.abs(live.speed) > 1) { live.speed *= -0.25; crash() } if (px < pz) live.x += Math.sign(dx || 1) * px; else live.z += Math.sign(dz || 1) * pz } }
     live.x = Math.max(-bx, Math.min(bx, live.x)); live.z = Math.max(-bz, Math.min(bz, live.z))
     const inHouse = scene === 'lot' && !!home && (l.level > 0 || insideAt(home, 0, live.x, live.z)); if (inHouse !== st.inHouse) useGame.setState({ inHouse })
@@ -103,7 +104,7 @@ function Npc({ p, grid, x, z, follow, wed, lag }: { p: Person; grid: Uint8Array 
 export function Npcs({ grid, scene }: { grid: Uint8Array | null; scene: string }) {
   const l = useGame(s => s.life!), y = years(l.me.ageM)
   const minder = scene === 'town' && y < 7 ? l.people.find(p => p.alive && ['mother', 'father', 'grandmother', 'grandfather'].includes(p.rel)) : undefined
-  const base = ['own', 'lot'].includes(scene) ? l.level * FLOOR_H : 0, kids = scene === 'trip' ? l.along ? l.people.filter(p => p.alive && p.hh && p.ageM >= 12).slice(0, TRAVEL.familyMax - 1) : [] : scene === 'town' && l.along && y >= 18 ? l.people.filter(p => p.alive && p.hh && p.kid && p.ageM >= 12 && p.ageM < 132).slice(0, 3) : []
+  const base = ['own', 'lot'].includes(scene) ? l.level * FLOOR_H : 0, kids = scene === 'trip' || districtOf(scene) ? l.along ? l.people.filter(p => p.alive && p.hh && p.ageM >= 12).slice(0, TRAVEL.familyMax - 1) : [] : scene === 'town' && l.along && y >= 18 ? l.people.filter(p => p.alive && p.hh && p.kid && p.ageM >= 12 && p.ageM < 132).slice(0, 3) : []
   return <group position-y={base}>{l.people.filter(p => p.alive).map(p => { const f = p === minder || kids.includes(p), w = whereIs(p, l); return f || w?.scene === scene ? <Npc key={p.id + scene + (f ? 'f' : '')} p={p} grid={grid} x={w?.x ?? 0} z={w?.z ?? 0} follow={f} wed={scene === 'wedding'} lag={Math.max(0, kids.indexOf(p)) * 0.8} /> : null })}</group>
 }
 

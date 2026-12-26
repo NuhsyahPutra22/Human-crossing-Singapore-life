@@ -1,5 +1,5 @@
 {
-  "name": "human-crossing-singapore-life",
+  "name": "town-life",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -13,6 +13,7 @@
   "dependencies": {
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "peerjs": "^1.5.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.180.0",
@@ -24,6 +25,7 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.180.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "peer": "^1.0.2",
     "tailwindcss": "^4.3.5",
     "typescript": "5.9",
     "vite": "^7.3.8",

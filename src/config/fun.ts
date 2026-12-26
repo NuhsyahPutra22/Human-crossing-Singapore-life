@@ -6,6 +6,7 @@ export const QUESTS: Quest[] = [
   { id: 'chat3', kind: 'chat', goal: 3, text: 'Chat with 3 different people' }, { id: 'joke', kind: 'joke', goal: 1, text: 'Make someone laugh', from: 5 }, { id: 'gift', kind: 'gift', goal: 1, text: 'Give someone a gift', from: 10 },
   { id: 'eat', kind: 'eat', goal: 1, text: 'Eat something from a hawker stall', from: 8 }, { id: 'ace', kind: 'ace', goal: 1, text: 'Score 80% or more in any mini-game' }, { id: 'mini2', kind: 'mini', goal: 2, text: 'Play 2 mini-games' },
   { id: 'jump', kind: 'jump', goal: 15, text: 'Jump 15 times', from: 2 }, { id: 'walk', kind: 'walk', goal: 250, text: 'Walk 250 metres', from: 2 }, { id: 'pet', kind: 'petcat', goal: 1, text: 'Stroke Kopi the tabby', from: 2 }, { id: 'grove', kind: 'grove', goal: 1, text: 'Visit the family grove', from: 6 },
+  { id: 'make', kind: 'make', goal: 4, text: 'Make 4 things to sell', from: 10 }, { id: 'sold', kind: 'sold', goal: 5, text: 'Sell 5 things at a market', from: 10 }, { id: 'act', kind: 'outing', goal: 1, text: 'Try an activity in another district', from: 8 }, { id: 'district', kind: 'district', goal: 1, text: 'Visit another district', from: 8 },
   { id: 'nap', kind: 'rest', goal: 2, text: 'Eat, bathe or rest at home twice', to: 4 }, { id: 'play', kind: 'fun', goal: 1, text: 'Play with your blocks', to: 3 },
 ]
 export const FUN = { questStars: 12, allBonus: 20, orb: 1, gold: 10, perLevel: 60, orbsPerDay: 26 }
